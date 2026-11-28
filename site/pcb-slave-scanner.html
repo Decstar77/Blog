@@ -1,0 +1,185 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Slave Scanner — Decstar's Blog</title>
+    <link rel="icon" type="image/jpeg" href="../images/favicon.jpg">
+    <link rel="stylesheet" href="styles.css">
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0/css/all.min.css">
+</head>
+<body>
+
+<main class="wrapper article-page">
+
+    <nav class="inner-nav">
+        <a href="index.html" class="inner-nav-brand">Decstar's Blog</a>
+        <ul class="inner-nav-links">
+            <li><a href="articles.html">Articles</a></li>
+            <li><a href="projects.html">Projects</a></li>
+            <li><a href="pcbs.html" class="active">PCBs</a></li>
+            <li><a href="index.html#about">About</a></li>
+        </ul>
+    </nav>
+
+    <a class="back-link" href="pcbs.html"><i class="fas fa-arrow-left"></i> All PCBs</a>
+
+    <article>
+        <header class="article-header">
+            <span class="article-category">4-Layer PCB</span>
+            <h1 style="text-align: center;">Slave Scanner</h1>
+            <div class="article-meta">
+                <span><i class="fas fa-ruler-combined"></i> 80 &times; 43 mm</span>
+                <span><i class="fas fa-bolt"></i> 48V &rarr; 12V / 3.3V</span>
+                <span><i class="fas fa-microchip"></i> STM32C011F4P6 &middot; RS-485 &middot; SPI RFID</span>
+            </div>
+        </header>
+
+        <div class="article-body">
+            <p class="lead">
+                Remote node that hangs off a single RJ45 cable from the host board. Incoming 48V passes through a 1A fuse, TVS diode, and reverse-polarity MOSFET into two cascaded buck stages: a TPS54360 down to 12V for the solenoid valve, then a TPS563201 down to 3.3V with an LM66100 ideal diode so the board can also run safely from the SWD debug header. An STM32C011F4P6 talks over RS-485 to the host, reads an SPI RFID module on the 8-pin socket, and switches the 12V valve through a low-side MOSFET with a flyback diode.
+            </p>
+
+            <h2>Rendered top view</h2>
+            <div class="pcb-media-block">
+                <div class="pcb-media-bar">
+                    <span class="pcb-media-label">Click image to zoom</span>
+                    <a class="pcb-open-link" href="images/pcbs/slave-scanner-top.png" target="_blank" rel="noopener">Open full size &nearr;</a>
+                </div>
+                <figure class="pcb-figure pcb-figure-render">
+                    <img
+                        src="images/pcbs/slave-scanner-top.png"
+                        alt="Rendered top view of the Slave Scanner 4-layer PCB"
+                        class="pcb-zoomable"
+                        data-caption="Slave Scanner V1.1: Rendered Top View (80 × 43 mm, 4-layer)"
+                    >
+                </figure>
+            </div>
+
+            <h2>Schematic</h2>
+            <div class="pcb-media-block" data-schematic-group>
+                <div class="pcb-media-bar">
+                    <div class="pcb-sheet-tabs" role="tablist" aria-label="Slave Scanner schematic sheets">
+                        <button type="button" class="pcb-tab active" role="tab" aria-selected="true"
+                            data-src="images/pcbs/slave-scanner-sch-top.svg"
+                            data-caption="Slave Scanner: Top-Level Schematic">Overview</button>
+                        <button type="button" class="pcb-tab" role="tab" aria-selected="false"
+                            data-src="images/pcbs/slave-scanner-sch-stm.svg"
+                            data-caption="Slave Scanner: STM32C011, RS-485 &amp; Solenoid Driver Schematic">STM32 &amp; Driver</button>
+                        <button type="button" class="pcb-tab" role="tab" aria-selected="false"
+                            data-src="images/pcbs/slave-scanner-sch-power.svg"
+                            data-caption="Slave Scanner: Power Schematic (48V to 12V &amp; 3.3V Buck Regulators)">Power</button>
+                        <button type="button" class="pcb-tab" role="tab" aria-selected="false"
+                            data-src="images/pcbs/slave-scanner-sch-io.svg"
+                            data-caption="Slave Scanner: IO, RJ45 Input Protection, RFID SPI &amp; SWD Schematic">IO &amp; Protection</button>
+                    </div>
+                    <a class="pcb-open-link" data-schematic-open href="images/pcbs/slave-scanner-sch-top.svg" target="_blank" rel="noopener">Open SVG &nearr;</a>
+                </div>
+                <figure class="pcb-figure pcb-figure-schematic">
+                    <img
+                        src="images/pcbs/slave-scanner-sch-top.svg"
+                        alt="Slave Scanner schematic"
+                        class="pcb-zoomable"
+                        data-schematic-img
+                        data-caption="Slave Scanner: Top-Level Schematic"
+                    >
+                </figure>
+            </div>
+
+            <div class="article-tags">
+                <span class="tag">KiCad</span>
+                <span class="tag">4-Layer</span>
+                <span class="tag">STM32C0</span>
+                <span class="tag">RS-485</span>
+                <span class="tag">RFID</span>
+                <span class="tag">48V</span>
+            </div>
+        </div>
+    </article>
+
+</main>
+
+<div class="pcb-lightbox" id="pcbLightbox" hidden role="dialog" aria-modal="true" aria-label="Enlarged PCB view">
+    <div class="pcb-lightbox-toolbar">
+        <span class="pcb-lightbox-caption" id="pcbLightboxCaption"></span>
+        <div class="pcb-lightbox-actions">
+            <a class="pcb-lightbox-btn" id="pcbLightboxOpen" href="#" target="_blank" rel="noopener">Open raw &nearr;</a>
+            <button type="button" class="pcb-lightbox-btn" id="pcbLightboxClose" aria-label="Close">&times; Close</button>
+        </div>
+    </div>
+    <div class="pcb-lightbox-stage" id="pcbLightboxStage">
+        <img id="pcbLightboxImg" src="" alt="">
+    </div>
+</div>
+
+<footer class="site-footer">
+    <div class="site-footer-inner">
+        <span>&copy; 2026 Decstar</span>
+        <a href="pcbs.html">&larr; All PCBs</a>
+    </div>
+</footer>
+
+<script src="script.js"></script>
+<script>
+(function () {
+    document.querySelectorAll('[data-schematic-group]').forEach(group => {
+        const img = group.querySelector('[data-schematic-img]');
+        const openLink = group.querySelector('[data-schematic-open]');
+        const tabs = group.querySelectorAll('.pcb-tab');
+
+        tabs.forEach(tab => {
+            tab.addEventListener('click', () => {
+                tabs.forEach(t => {
+                    t.classList.remove('active');
+                    t.setAttribute('aria-selected', 'false');
+                });
+                tab.classList.add('active');
+                tab.setAttribute('aria-selected', 'true');
+                const src = tab.dataset.src;
+                img.src = src;
+                img.dataset.caption = tab.dataset.caption;
+                openLink.href = src;
+            });
+        });
+    });
+
+    const lightbox = document.getElementById('pcbLightbox');
+    const lbImg = document.getElementById('pcbLightboxImg');
+    const lbCaption = document.getElementById('pcbLightboxCaption');
+    const lbOpen = document.getElementById('pcbLightboxOpen');
+    const lbClose = document.getElementById('pcbLightboxClose');
+    const lbStage = document.getElementById('pcbLightboxStage');
+
+    function openLightbox(src, caption, alt) {
+        lbImg.src = src;
+        lbImg.alt = alt || caption || '';
+        lbCaption.textContent = caption || '';
+        lbOpen.href = src;
+        lightbox.hidden = false;
+        document.body.style.overflow = 'hidden';
+    }
+
+    function closeLightbox() {
+        lightbox.hidden = true;
+        lbImg.src = '';
+        document.body.style.overflow = '';
+    }
+
+    document.querySelectorAll('.pcb-zoomable').forEach(img => {
+        img.addEventListener('click', () => {
+            openLightbox(img.src, img.dataset.caption, img.alt);
+        });
+    });
+
+    lbClose.addEventListener('click', closeLightbox);
+    lbStage.addEventListener('click', e => {
+        if (e.target === lbStage) closeLightbox();
+    });
+    document.addEventListener('keydown', e => {
+        if (e.key === 'Escape' && !lightbox.hidden) closeLightbox();
+    });
+})();
+</script>
+</body>
+</html>

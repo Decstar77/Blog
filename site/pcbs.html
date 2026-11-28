@@ -1,0 +1,73 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>PCBs — Decstar's Blog</title>
+    <link rel="icon" type="image/jpeg" href="../images/favicon.jpg">
+    <link rel="stylesheet" href="styles.css">
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0/css/all.min.css">
+</head>
+<body>
+
+<main class="wrapper article-page">
+
+    <nav class="inner-nav">
+        <a href="index.html" class="inner-nav-brand">Decstar's Blog</a>
+        <ul class="inner-nav-links">
+            <li><a href="articles.html">Articles</a></li>
+            <li><a href="projects.html">Projects</a></li>
+            <li><a href="pcbs.html" class="active">PCBs</a></li>
+            <li><a href="index.html#about">About</a></li>
+        </ul>
+    </nav>
+
+    <section class="posts-section">
+        <h2 style="text-align: center;">PCBs</h2>
+        <p style="text-align: center; color: var(--text-muted); font-size: 0.95rem; margin-bottom: 32px;">
+            Custom KiCad boards built for the Eranest access and water control hardware.
+        </p>
+        <ul class="post-list">
+
+            <li class="post-list-item">
+                <div class="post-list-row">
+                    <a class="post-list-title" href="pcb-masterboard-host.html">MasterBoard Host</a>
+                </div>
+                <div class="post-list-meta">
+                    <span class="post-category">4-Layer PCB</span>
+                    <span class="post-readtime">253 &times; 99 mm &middot; 48V Bus &middot; 12&times; RS-485 &middot; ESP32</span>
+                </div>
+                <p class="post-list-summary">
+                    Distribution and host board for a 48V RS-485 bus. Seats an ESP32 dev board, steps 48V down to 3.3V, and fans fused power and RS-485 data out across twelve RJ45 ports.
+                </p>
+            </li>
+
+            <li class="post-list-item">
+                <div class="post-list-row">
+                    <a class="post-list-title" href="pcb-slave-scanner.html">Slave Scanner</a>
+                </div>
+                <div class="post-list-meta">
+                    <span class="post-category">4-Layer PCB</span>
+                    <span class="post-readtime">80 &times; 43 mm &middot; 48V &rarr; 12V / 3.3V &middot; STM32C011</span>
+                </div>
+                <p class="post-list-summary">
+                    Remote RFID scanner and valve node powered over a single RJ45 cable from the host. Steps 48V down to 12V and 3.3V, runs an STM32C011 over RS-485, reads an SPI RFID module, and switches a 12V solenoid.
+                </p>
+            </li>
+
+        </ul>
+    </section>
+
+</main>
+
+<footer class="site-footer">
+    <div class="site-footer-inner">
+        <span>&copy; 2026 Decstar</span>
+        <a href="index.html">&larr; Home</a>
+    </div>
+</footer>
+
+<script src="script.js"></script>
+</body>
+</html>
