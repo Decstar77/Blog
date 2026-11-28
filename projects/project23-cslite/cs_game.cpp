@@ -148,7 +148,9 @@ static Map map_create( Arena & arena, MapId mapId ) {
 ==========================
 ==========================
 */
-void cs_new_game( CSGame & cs, MapId mapId ) {
+void cs_new_game( CSGame & cs, MapId mapId, int playersPerTeam ) {
+    assert( playersPerTeam >= 1 && playersPerTeam <= CS_MAX_PLAYERS_PER_TEAM );
+
     if ( cs.arena.base == nullptr ) {
         cs.arena = arena_create( MEGABYTES( 1 ) );
     } else {
@@ -161,14 +163,29 @@ void cs_new_game( CSGame & cs, MapId mapId ) {
     cs.tracers = arena_push_array<Tracer>( cs.arena, CS_MAX_TRACERS );
     cs.tracerCount = 0;
     cs.tick = 0;
+    cs.playersPerTeam = playersPerTeam;
+    cs.playerCount = playersPerTeam * 2;
 
-    // Spawn facing each other on opposite sides of the map
+    // Symmetric staggered squad spawns behind spawn cover (team 1 mirrors team 0 horizontally)
     float midY = CS_MAP_HEIGHT * 0.5f;
-    cs.players[ 0 ] = { 0, CS_PLAYER_HEALTH, { 3.0f, midY }, 0.0f, 0.0f };
-    cs.players[ 1 ] = { 1, CS_PLAYER_HEALTH, { CS_MAP_WIDTH - 3.0f, midY }, CS_PI, 0.0f };
+    const Vec2 blueSpawns[ CS_MAX_PLAYERS_PER_TEAM ] = {
+        { 3.0f, midY },
+        { 3.4f, midY - 1.3f },
+        { 3.4f, midY + 1.3f },
+        { 2.0f, midY - 0.8f },
+        { 2.0f, midY + 0.8f },
+    };
 
-    assert( cs_map_get( cs.map, (int) floorf( cs.players[ 0 ].pos.x ), (int) floorf( cs.players[ 0 ].pos.y ) ) == Tile::Empty );
-    assert( cs_map_get( cs.map, (int) floorf( cs.players[ 1 ].pos.x ), (int) floorf( cs.players[ 1 ].pos.y ) ) == Tile::Empty );
+    for ( int i = 0; i < playersPerTeam; i++ ) {
+        Vec2 bluePos = blueSpawns[ i ];
+        Vec2 redPos = { CS_MAP_WIDTH - bluePos.x, bluePos.y };
+
+        cs.players[ i ] = { i, 0, CS_PLAYER_HEALTH, bluePos, 0.0f, 0.0f };
+        cs.players[ playersPerTeam + i ] = { playersPerTeam + i, 1, CS_PLAYER_HEALTH, redPos, CS_PI, 0.0f };
+
+        assert( cs_map_get( cs.map, (int) floorf( bluePos.x ), (int) floorf( bluePos.y ) ) == Tile::Empty );
+        assert( cs_map_get( cs.map, (int) floorf( redPos.x ), (int) floorf( redPos.y ) ) == Tile::Empty );
+    }
 }
 
 /*
@@ -271,6 +288,7 @@ static void player_apply_action( CSGame & cs, Player & player, const PlayerActio
         b.pos = player.pos;
         b.vel = { dir.x * CS_BULLET_SPEED, dir.y * CS_BULLET_SPEED };
         b.owner = player.playerNumber;
+        b.team = player.team;
 
         player.shootCooldown = CS_SHOOT_COOLDOWN;
     }
@@ -388,8 +406,9 @@ static void update_bullets( CSGame & cs ) {
         float bestT = ray_wall_hit( cs.map, start, delta );
         Player * hitPlayer = nullptr;
 
-        for ( Player & p : cs.players ) {
-            if ( p.playerNumber == b.owner || p.health <= 0 ) {
+        for ( int pi = 0; pi < cs.playerCount; pi++ ) {
+            Player & p = cs.players[ pi ];
+            if ( p.team == b.team || p.health <= 0 ) {
                 continue;
             }
             float t = ray_circle_hit( start, delta, p.pos, hitRadius );
@@ -424,15 +443,63 @@ static void update_bullets( CSGame & cs ) {
 ==========================
 ==========================
 */
-void cs_step( CSGame & cs, PlayerAction p1, PlayerAction p2 ) {
+static void resolve_player_collisions( CSGame & cs ) {
+    const float minDist = 2.0f * CS_PLAYER_RADIUS;
+    const float minDistSq = minDist * minDist;
+
+    for ( int i = 0; i < cs.playerCount; i++ ) {
+        Player & a = cs.players[ i ];
+        if ( a.health <= 0 ) {
+            continue;
+        }
+        for ( int j = i + 1; j < cs.playerCount; j++ ) {
+            Player & b = cs.players[ j ];
+            if ( b.health <= 0 ) {
+                continue;
+            }
+
+            float dx = b.pos.x - a.pos.x;
+            float dy = b.pos.y - a.pos.y;
+            float distSq = dx * dx + dy * dy;
+            if ( distSq >= minDistSq ) {
+                continue;
+            }
+
+            float nx = 1.0f;
+            float ny = 0.0f;
+            float push = minDist * 0.5f;
+            if ( distSq > 1e-8f ) {
+                float dist = sqrtf( distSq );
+                nx = dx / dist;
+                ny = dy / dist;
+                push = ( minDist - dist ) * 0.5f;
+            }
+
+            a.pos.x -= nx * push;
+            a.pos.y -= ny * push;
+            b.pos.x += nx * push;
+            b.pos.y += ny * push;
+            collide_circle_with_walls( cs.map, a.pos, CS_PLAYER_RADIUS );
+            collide_circle_with_walls( cs.map, b.pos, CS_PLAYER_RADIUS );
+        }
+    }
+}
+
+/*
+==========================
+==========================
+*/
+void cs_step( CSGame & cs, const PlayerAction * actions ) {
     int winner;
     if ( cs_is_terminal( cs, winner ) ) {
         return;
     }
 
     update_tracers( cs );
-    player_apply_action( cs, cs.players[ 0 ], p1 );
-    player_apply_action( cs, cs.players[ 1 ], p2 );
+    for ( int i = 0; i < cs.playerCount; i++ ) {
+        player_apply_action( cs, cs.players[ i ], actions[ i ] );
+    }
+    resolve_player_collisions( cs );
     update_bullets( cs );
     cs.tick++;
 }
@@ -441,9 +508,26 @@ void cs_step( CSGame & cs, PlayerAction p1, PlayerAction p2 ) {
 ==========================
 ==========================
 */
+void cs_step( CSGame & cs, PlayerAction p1, PlayerAction p2 ) {
+    assert( cs.playerCount == 2 );
+    PlayerAction actions[ 2 ] = { p1, p2 };
+    cs_step( cs, actions );
+}
+
+/*
+==========================
+==========================
+*/
 bool cs_is_terminal( const CSGame & cs, int & winner ) {
-    bool dead0 = cs.players[ 0 ].health <= 0;
-    bool dead1 = cs.players[ 1 ].health <= 0;
+    int alive[ 2 ] = { 0, 0 };
+    for ( int i = 0; i < cs.playerCount; i++ ) {
+        if ( cs.players[ i ].health > 0 ) {
+            alive[ cs.players[ i ].team ]++;
+        }
+    }
+
+    bool dead0 = alive[ 0 ] == 0;
+    bool dead1 = alive[ 1 ] == 0;
 
     winner = -1;
     if ( dead0 && dead1 ) {
@@ -505,22 +589,37 @@ void cs_render( const CSGame & cs ) {
         DrawCircleV( to_screen( cs.bullets[ i ].pos ), CS_BULLET_RADIUS * CS_TILE_PIXELS, YELLOW );
     }
 
-    // Players
-    for ( const Player & p : cs.players ) {
-        Vector2 centre = to_screen( p.pos );
-        float r = CS_PLAYER_RADIUS * CS_TILE_PIXELS;
-        Color c = p.health > 0 ? playerColors[ p.playerNumber ] : GRAY;
+    // Players (dead first, so alive players always render cleanly on top)
+    int aliveCount[ 2 ] = { 0, 0 };
+    for ( int pass = 0; pass < 2; pass++ ) {
+        bool drawAlive = pass == 1;
+        for ( int i = 0; i < cs.playerCount; i++ ) {
+            const Player & p = cs.players[ i ];
+            bool alive = p.health > 0;
+            if ( alive != drawAlive ) {
+                continue;
+            }
+            if ( alive ) {
+                aliveCount[ p.team ]++;
+            }
 
-        Vector2 barrelEnd = { centre.x + cosf( p.rotation ) * r * 1.6f, centre.y + sinf( p.rotation ) * r * 1.6f };
-        DrawLineEx( centre, barrelEnd, 4.0f, c );
-        DrawCircleV( centre, r, c );
+            Vector2 centre = to_screen( p.pos );
+            float r = CS_PLAYER_RADIUS * CS_TILE_PIXELS;
+            Color c = alive ? playerColors[ p.team ] : GRAY;
 
-        // Health bar
-        float barW = r * 2.4f;
-        float frac = fmaxf( 0.0f, (float) p.health / CS_PLAYER_HEALTH );
-        Rectangle bg = { centre.x - barW * 0.5f, centre.y - r - 10.0f, barW, 4.0f };
-        DrawRectangleRec( bg, DARKGRAY );
-        DrawRectangleRec( { bg.x, bg.y, bg.width * frac, bg.height }, GREEN );
+            Vector2 barrelEnd = { centre.x + cosf( p.rotation ) * r * 1.6f, centre.y + sinf( p.rotation ) * r * 1.6f };
+            DrawLineEx( centre, barrelEnd, 4.0f, c );
+            DrawCircleV( centre, r, c );
+
+            if ( alive ) {
+                // Health bar
+                float barW = r * 2.4f;
+                float frac = fmaxf( 0.0f, (float) p.health / CS_PLAYER_HEALTH );
+                Rectangle bg = { centre.x - barW * 0.5f, centre.y - r - 10.0f, barW, 4.0f };
+                DrawRectangleRec( bg, DARKGRAY );
+                DrawRectangleRec( { bg.x, bg.y, bg.width * frac, bg.height }, GREEN );
+            }
+        }
     }
 
     // HUD
@@ -528,7 +627,10 @@ void cs_render( const CSGame & cs ) {
     float timeLeft = ( CS_MAX_TICKS - cs.tick ) * CS_DT;
     DrawText( TextFormat( "%.1fs", timeLeft ), 6, 6, 16, RAYWHITE );
 
-    const char * mapHud = TextFormat( "Map: %s [1-3]", cs_map_name( cs.map.id ) );
+    const char * scoreHud = TextFormat( "Blue %d  vs  %d Red", aliveCount[ 0 ], aliveCount[ 1 ] );
+    DrawText( scoreHud, ( screenW - MeasureText( scoreHud, 16 ) ) / 2, 6, 16, RAYWHITE );
+
+    const char * mapHud = TextFormat( "%dv%d | %s [1-3] [+/-]", cs.playersPerTeam, cs.playersPerTeam, cs_map_name( cs.map.id ) );
     DrawText( mapHud, screenW - MeasureText( mapHud, 16 ) - 6, 6, 16, RAYWHITE );
 
     int winner;
