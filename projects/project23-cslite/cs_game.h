@@ -57,7 +57,15 @@ enum class Tile : uint8_t {
     Wall,
 };
 
+enum class MapId : uint8_t {
+    Empty,
+    Pillars,
+    Corridors,
+    Count,
+};
+
 struct Map {
+    MapId id;
     int width;
     int height;
     Tile * tiles;       // width * height, row-major, allocated from the game arena
@@ -72,11 +80,12 @@ struct CSGame {
     int tick;
 };
 
-void            cs_new_game( CSGame & cs );
+void            cs_new_game( CSGame & cs, MapId mapId = MapId::Empty );
 void            cs_free( CSGame & cs );
 void            cs_step( CSGame & cs, PlayerAction p1, PlayerAction p2 );
 bool            cs_is_terminal( const CSGame & cs, int & winner );  // winner: 0 / 1, or -1 for a draw
 Tile            cs_map_get( const Map & map, int x, int y );         // out of bounds reads as Wall
+const char *    cs_map_name( MapId mapId );
 float           cs_turn_toward( float facing, float targetAngle );   // rotation input in [-1, 1] that turns facing toward targetAngle
 
 // Renderin

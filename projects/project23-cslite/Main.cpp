@@ -34,7 +34,13 @@ int main() {
     float accumulator = 0.0f;
     while ( !WindowShouldClose() ) {
         if ( IsKeyPressed( KEY_R ) ) {
-            cs_new_game( cs );
+            cs_new_game( cs, cs.map.id );
+        } else if ( IsKeyPressed( KEY_ONE ) ) {
+            cs_new_game( cs, MapId::Empty );
+        } else if ( IsKeyPressed( KEY_TWO ) ) {
+            cs_new_game( cs, MapId::Pillars );
+        } else if ( IsKeyPressed( KEY_THREE ) ) {
+            cs_new_game( cs, MapId::Corridors );
         }
 
         accumulator += fminf( GetFrameTime(), 0.25f );

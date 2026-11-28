@@ -2,12 +2,69 @@
 
 #include "raylib.h"
 
+#include <cassert>
 #include <cmath>
 
 /*
 ===============================================================================
 ===============================================================================
 */
+
+// Symmetric cover arena: discrete cover blocks around mid and flanks
+static constexpr char MAP_PILLARS[ CS_MAP_HEIGHT ][ CS_MAP_WIDTH + 1 ] = {
+    "################################",
+    "#..............................#",
+    "#..............................#",
+    "#......##..............##......#",
+    "#......##..............##......#",
+    "#..............................#",
+    "#.............####.............#",
+    "#.............####.............#",
+    "#..............................#",
+    "#.........##........##.........#",
+    "#....##...##........##...##....#",
+    "#....##........##........##....#",
+    "#....##........##........##....#",
+    "#....##...##........##...##....#",
+    "#.........##........##.........#",
+    "#..............................#",
+    "#.............####.............#",
+    "#.............####.............#",
+    "#..............................#",
+    "#......##..............##......#",
+    "#......##..............##......#",
+    "#..............................#",
+    "#..............................#",
+    "################################",
+};
+
+// Multi-lane tactical map: walled spawn rooms, flanking corridors, and a central room with L-covers
+static constexpr char MAP_CORRIDORS[ CS_MAP_HEIGHT ][ CS_MAP_WIDTH + 1 ] = {
+    "################################",
+    "#......#.......##.......#......#",
+    "#..............##..............#",
+    "#..............................#",
+    "#..............................#",
+    "#......#................#......#",
+    "#......#######....#######......#",
+    "#......#................#......#",
+    "#......#................#......#",
+    "#......#....##....##....#......#",
+    "#...........#......#...........#",
+    "#..............##..............#",
+    "#..............##..............#",
+    "#...........#......#...........#",
+    "#......#....##....##....#......#",
+    "#......#................#......#",
+    "#......#................#......#",
+    "#......#######....#######......#",
+    "#......#................#......#",
+    "#..............................#",
+    "#..............................#",
+    "#..............##..............#",
+    "#......#.......##.......#......#",
+    "################################",
+};
 
 /*
 ==========================
@@ -24,8 +81,22 @@ Tile cs_map_get( const Map & map, int x, int y ) {
 ==========================
 ==========================
 */
+const char * cs_map_name( MapId mapId ) {
+    switch ( mapId ) {
+        case MapId::Empty:      return "Empty";
+        case MapId::Pillars:    return "Pillars";
+        case MapId::Corridors:  return "Corridors";
+        default:                return "Unknown";
+    }
+}
+
+/*
+==========================
+==========================
+*/
 static Map map_create_empty( Arena & arena, int width, int height ) {
     Map map = {};
+    map.id = MapId::Empty;
     map.width = width;
     map.height = height;
     map.tiles = arena_push_array<Tile>( arena, (size_t) width * height );
@@ -43,14 +114,48 @@ static Map map_create_empty( Arena & arena, int width, int height ) {
 ==========================
 ==========================
 */
-void cs_new_game( CSGame & cs ) {
+static Map map_create_from_ascii( Arena & arena, MapId id, const char ( &rows )[ CS_MAP_HEIGHT ][ CS_MAP_WIDTH + 1 ] ) {
+    Map map = {};
+    map.id = id;
+    map.width = CS_MAP_WIDTH;
+    map.height = CS_MAP_HEIGHT;
+    map.tiles = arena_push_array<Tile>( arena, (size_t) CS_MAP_WIDTH * CS_MAP_HEIGHT );
+
+    for ( int y = 0; y < CS_MAP_HEIGHT; y++ ) {
+        for ( int x = 0; x < CS_MAP_WIDTH; x++ ) {
+            char c = rows[ y ][ x ];
+            assert( c == '#' || c == '.' );
+            map.tiles[ y * CS_MAP_WIDTH + x ] = ( c == '#' ) ? Tile::Wall : Tile::Empty;
+        }
+    }
+    return map;
+}
+
+/*
+==========================
+==========================
+*/
+static Map map_create( Arena & arena, MapId mapId ) {
+    switch ( mapId ) {
+        case MapId::Empty:      return map_create_empty( arena, CS_MAP_WIDTH, CS_MAP_HEIGHT );
+        case MapId::Pillars:    return map_create_from_ascii( arena, MapId::Pillars, MAP_PILLARS );
+        case MapId::Corridors:  return map_create_from_ascii( arena, MapId::Corridors, MAP_CORRIDORS );
+        default:                assert( false && "Invalid MapId" ); return map_create_empty( arena, CS_MAP_WIDTH, CS_MAP_HEIGHT );
+    }
+}
+
+/*
+==========================
+==========================
+*/
+void cs_new_game( CSGame & cs, MapId mapId ) {
     if ( cs.arena.base == nullptr ) {
         cs.arena = arena_create( MEGABYTES( 1 ) );
     } else {
         arena_reset( cs.arena );
     }
 
-    cs.map = map_create_empty( cs.arena, CS_MAP_WIDTH, CS_MAP_HEIGHT );
+    cs.map = map_create( cs.arena, mapId );
     cs.bullets = arena_push_array<Bullet>( cs.arena, CS_MAX_BULLETS );
     cs.bulletCount = 0;
     cs.tick = 0;
@@ -59,6 +164,9 @@ void cs_new_game( CSGame & cs ) {
     float midY = CS_MAP_HEIGHT * 0.5f;
     cs.players[ 0 ] = { 0, CS_PLAYER_HEALTH, { 3.0f, midY }, 0.0f, 0.0f };
     cs.players[ 1 ] = { 1, CS_PLAYER_HEALTH, { CS_MAP_WIDTH - 3.0f, midY }, CS_PI, 0.0f };
+
+    assert( cs_map_get( cs.map, (int) floorf( cs.players[ 0 ].pos.x ), (int) floorf( cs.players[ 0 ].pos.y ) ) == Tile::Empty );
+    assert( cs_map_get( cs.map, (int) floorf( cs.players[ 1 ].pos.x ), (int) floorf( cs.players[ 1 ].pos.y ) ) == Tile::Empty );
 }
 
 /*
@@ -157,11 +265,14 @@ static void player_apply_action( CSGame & cs, Player & player, const PlayerActio
     if ( action.shoot && player.shootCooldown <= 0.0f && cs.bulletCount < CS_MAX_BULLETS ) {
         Vec2 dir = { cosf( player.rotation ), sinf( player.rotation ) };
         float muzzle = CS_PLAYER_RADIUS + CS_BULLET_RADIUS + 0.05f;
+        Vec2 muzzlePos = { player.pos.x + dir.x * muzzle, player.pos.y + dir.y * muzzle };
 
-        Bullet & b = cs.bullets[ cs.bulletCount++ ];
-        b.pos = { player.pos.x + dir.x * muzzle, player.pos.y + dir.y * muzzle };
-        b.vel = { dir.x * CS_BULLET_SPEED, dir.y * CS_BULLET_SPEED };
-        b.owner = player.playerNumber;
+        if ( cs_map_get( cs.map, (int) floorf( muzzlePos.x ), (int) floorf( muzzlePos.y ) ) != Tile::Wall ) {
+            Bullet & b = cs.bullets[ cs.bulletCount++ ];
+            b.pos = muzzlePos;
+            b.vel = { dir.x * CS_BULLET_SPEED, dir.y * CS_BULLET_SPEED };
+            b.owner = player.playerNumber;
+        }
 
         player.shootCooldown = CS_SHOOT_COOLDOWN;
     }
@@ -298,13 +409,16 @@ void cs_render( const CSGame & cs ) {
     }
 
     // HUD
+    int screenW = cs.map.width * CS_TILE_PIXELS;
     float timeLeft = ( CS_MAX_TICKS - cs.tick ) * CS_DT;
     DrawText( TextFormat( "%.1fs", timeLeft ), 6, 6, 16, RAYWHITE );
+
+    const char * mapHud = TextFormat( "Map: %s [1-3]", cs_map_name( cs.map.id ) );
+    DrawText( mapHud, screenW - MeasureText( mapHud, 16 ) - 6, 6, 16, RAYWHITE );
 
     int winner;
     if ( cs_is_terminal( cs, winner ) ) {
         const char * msg = winner < 0 ? "Draw" : ( winner == 0 ? "Blue wins" : "Red wins" );
-        int screenW = cs.map.width * CS_TILE_PIXELS;
         int screenH = cs.map.height * CS_TILE_PIXELS;
         int w = MeasureText( msg, 40 );
         DrawText( msg, ( screenW - w ) / 2, screenH / 2 - 40, 40, RAYWHITE );
