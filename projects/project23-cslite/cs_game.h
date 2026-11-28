@@ -13,15 +13,17 @@ constexpr float CS_DT               = 1.0f / 60.0f;    // seconds per cs_step
 constexpr int   CS_MAP_WIDTH        = 32;               // tiles
 constexpr int   CS_MAP_HEIGHT       = 24;               // tiles
 constexpr int   CS_MAX_BULLETS      = 128;
+constexpr int   CS_MAX_TRACERS      = 64;
 constexpr int   CS_MAX_TICKS        = 60 * 60;          // 60s round, then draw
 
 constexpr float CS_PLAYER_RADIUS    = 0.35f;
 constexpr float CS_PLAYER_SPEED     = 5.0f;             // units/s
 constexpr int   CS_PLAYER_HEALTH    = 100;
 constexpr float CS_SHOOT_COOLDOWN   = 0.25f;            // s
-constexpr float CS_BULLET_SPEED     = 18.0f;            // units/s
+constexpr float CS_BULLET_SPEED     = 360.0f;           // units/s (6 tiles/frame: ~2-5 frames across map)
 constexpr float CS_BULLET_RADIUS    = 0.08f;
 constexpr int   CS_BULLET_DAMAGE    = 20;
+constexpr float CS_TRACER_DURATION  = 0.08f;            // s, visual fade for bullet streaks
 constexpr float CS_PI               = 3.14159265f;
 constexpr float CS_TURN_SPEED       = 2.0f * CS_PI;    // rad/s at rotation = +-1 (one full turn per second)
 
@@ -52,6 +54,12 @@ struct Bullet {
     int owner;          // playerNumber of the shooter
 };
 
+struct Tracer {
+    Vec2 start;
+    Vec2 end;
+    float timeLeft;
+};
+
 enum class Tile : uint8_t {
     Empty,
     Wall,
@@ -72,11 +80,13 @@ struct Map {
 };
 
 struct CSGame {
-    Arena arena;        // owns map tiles and bullets; reset by cs_new_game
+    Arena arena;        // owns map tiles, bullets, and tracers; reset by cs_new_game
     Map map;
     Player players[ 2 ];
     Bullet * bullets;   // CS_MAX_BULLETS slots
     int bulletCount;
+    Tracer * tracers;   // CS_MAX_TRACERS slots (visual streaks)
+    int tracerCount;
     int tick;
 };
 

@@ -158,6 +158,8 @@ void cs_new_game( CSGame & cs, MapId mapId ) {
     cs.map = map_create( cs.arena, mapId );
     cs.bullets = arena_push_array<Bullet>( cs.arena, CS_MAX_BULLETS );
     cs.bulletCount = 0;
+    cs.tracers = arena_push_array<Tracer>( cs.arena, CS_MAX_TRACERS );
+    cs.tracerCount = 0;
     cs.tick = 0;
 
     // Spawn facing each other on opposite sides of the map
@@ -264,15 +266,11 @@ static void player_apply_action( CSGame & cs, Player & player, const PlayerActio
     player.shootCooldown = fmaxf( 0.0f, player.shootCooldown - CS_DT );
     if ( action.shoot && player.shootCooldown <= 0.0f && cs.bulletCount < CS_MAX_BULLETS ) {
         Vec2 dir = { cosf( player.rotation ), sinf( player.rotation ) };
-        float muzzle = CS_PLAYER_RADIUS + CS_BULLET_RADIUS + 0.05f;
-        Vec2 muzzlePos = { player.pos.x + dir.x * muzzle, player.pos.y + dir.y * muzzle };
 
-        if ( cs_map_get( cs.map, (int) floorf( muzzlePos.x ), (int) floorf( muzzlePos.y ) ) != Tile::Wall ) {
-            Bullet & b = cs.bullets[ cs.bulletCount++ ];
-            b.pos = muzzlePos;
-            b.vel = { dir.x * CS_BULLET_SPEED, dir.y * CS_BULLET_SPEED };
-            b.owner = player.playerNumber;
-        }
+        Bullet & b = cs.bullets[ cs.bulletCount++ ];
+        b.pos = player.pos;
+        b.vel = { dir.x * CS_BULLET_SPEED, dir.y * CS_BULLET_SPEED };
+        b.owner = player.playerNumber;
 
         player.shootCooldown = CS_SHOOT_COOLDOWN;
     }
@@ -282,31 +280,141 @@ static void player_apply_action( CSGame & cs, Player & player, const PlayerActio
 ==========================
 ==========================
 */
+// Returns t in [0, 1] of first Tile::Wall hit along start + delta * t, or > 1.0f if clear.
+static float ray_wall_hit( const Map & map, Vec2 start, Vec2 delta ) {
+    int tx = (int) floorf( start.x );
+    int ty = (int) floorf( start.y );
+    if ( cs_map_get( map, tx, ty ) == Tile::Wall ) {
+        return 0.0f;
+    }
+
+    int stepX = delta.x > 0.0f ? 1 : -1;
+    int stepY = delta.y > 0.0f ? 1 : -1;
+
+    float tDeltaX = delta.x != 0.0f ? fabsf( 1.0f / delta.x ) : 1e30f;
+    float tDeltaY = delta.y != 0.0f ? fabsf( 1.0f / delta.y ) : 1e30f;
+
+    float tMaxX = 1e30f;
+    if ( delta.x > 0.0f ) {
+        tMaxX = ( (float) ( tx + 1 ) - start.x ) / delta.x;
+    } else if ( delta.x < 0.0f ) {
+        tMaxX = ( (float) tx - start.x ) / delta.x;
+    }
+
+    float tMaxY = 1e30f;
+    if ( delta.y > 0.0f ) {
+        tMaxY = ( (float) ( ty + 1 ) - start.y ) / delta.y;
+    } else if ( delta.y < 0.0f ) {
+        tMaxY = ( (float) ty - start.y ) / delta.y;
+    }
+
+    while ( tMaxX <= 1.0f || tMaxY <= 1.0f ) {
+        float t;
+        if ( tMaxX < tMaxY ) {
+            t = tMaxX;
+            tx += stepX;
+            tMaxX += tDeltaX;
+        } else {
+            t = tMaxY;
+            ty += stepY;
+            tMaxY += tDeltaY;
+        }
+
+        if ( cs_map_get( map, tx, ty ) == Tile::Wall ) {
+            return t;
+        }
+    }
+
+    return 2.0f;
+}
+
+/*
+==========================
+==========================
+*/
+// Returns t in [0, 1] of first intersection with circle, or > 1.0f if no hit.
+static float ray_circle_hit( Vec2 start, Vec2 delta, Vec2 center, float radius ) {
+    float ocX = start.x - center.x;
+    float ocY = start.y - center.y;
+    float c = ocX * ocX + ocY * ocY - radius * radius;
+    if ( c <= 0.0f ) {
+        return 0.0f;
+    }
+
+    float a = delta.x * delta.x + delta.y * delta.y;
+    if ( a <= 0.0f ) {
+        return 2.0f;
+    }
+
+    float halfB = ocX * delta.x + ocY * delta.y;
+    float disc = halfB * halfB - a * c;
+    if ( disc < 0.0f ) {
+        return 2.0f;
+    }
+
+    float t = ( -halfB - sqrtf( disc ) ) / a;
+    return ( t >= 0.0f && t <= 1.0f ) ? t : 2.0f;
+}
+
+/*
+==========================
+==========================
+*/
+static void update_tracers( CSGame & cs ) {
+    int i = 0;
+    while ( i < cs.tracerCount ) {
+        cs.tracers[ i ].timeLeft -= CS_DT;
+        if ( cs.tracers[ i ].timeLeft <= 0.0f ) {
+            cs.tracers[ i ] = cs.tracers[ --cs.tracerCount ];
+        } else {
+            i++;
+        }
+    }
+}
+
+/*
+==========================
+==========================
+*/
 static void update_bullets( CSGame & cs ) {
+    const float hitRadius = CS_PLAYER_RADIUS + CS_BULLET_RADIUS;
+
     int i = 0;
     while ( i < cs.bulletCount ) {
         Bullet & b = cs.bullets[ i ];
-        b.pos.x += b.vel.x * CS_DT;
-        b.pos.y += b.vel.y * CS_DT;
+        Vec2 start = b.pos;
+        Vec2 delta = { b.vel.x * CS_DT, b.vel.y * CS_DT };
 
-        bool dead = cs_map_get( cs.map, (int) floorf( b.pos.x ), (int) floorf( b.pos.y ) ) == Tile::Wall;
+        float bestT = ray_wall_hit( cs.map, start, delta );
+        Player * hitPlayer = nullptr;
 
         for ( Player & p : cs.players ) {
-            if ( dead || p.playerNumber == b.owner || p.health <= 0 ) {
+            if ( p.playerNumber == b.owner || p.health <= 0 ) {
                 continue;
             }
-            float dx = p.pos.x - b.pos.x;
-            float dy = p.pos.y - b.pos.y;
-            float r = CS_PLAYER_RADIUS + CS_BULLET_RADIUS;
-            if ( dx * dx + dy * dy < r * r ) {
-                p.health -= CS_BULLET_DAMAGE;
-                dead = true;
+            float t = ray_circle_hit( start, delta, p.pos, hitRadius );
+            if ( t < bestT ) {
+                bestT = t;
+                hitPlayer = &p;
             }
+        }
+
+        bool dead = bestT <= 1.0f;
+        float segT = dead ? bestT : 1.0f;
+        Vec2 end = { start.x + delta.x * segT, start.y + delta.y * segT };
+
+        if ( cs.tracerCount < CS_MAX_TRACERS ) {
+            cs.tracers[ cs.tracerCount++ ] = { start, end, CS_TRACER_DURATION };
+        }
+
+        if ( hitPlayer != nullptr ) {
+            hitPlayer->health -= CS_BULLET_DAMAGE;
         }
 
         if ( dead ) {
             cs.bullets[ i ] = cs.bullets[ --cs.bulletCount ];   // swap-remove, re-check slot i
         } else {
+            b.pos = end;
             i++;
         }
     }
@@ -322,6 +430,7 @@ void cs_step( CSGame & cs, PlayerAction p1, PlayerAction p2 ) {
         return;
     }
 
+    update_tracers( cs );
     player_apply_action( cs, cs.players[ 0 ], p1 );
     player_apply_action( cs, cs.players[ 1 ], p2 );
     update_bullets( cs );
@@ -385,7 +494,13 @@ void cs_render( const CSGame & cs ) {
         }
     }
 
-    // Bullets
+    // Tracers & bullets
+    for ( int i = 0; i < cs.tracerCount; i++ ) {
+        const Tracer & tr = cs.tracers[ i ];
+        float alpha = fminf( fmaxf( tr.timeLeft / CS_TRACER_DURATION, 0.0f ), 1.0f );
+        Color c = { 255, 240, 140, (unsigned char) ( 220.0f * alpha ) };
+        DrawLineEx( to_screen( tr.start ), to_screen( tr.end ), 2.0f, c );
+    }
     for ( int i = 0; i < cs.bulletCount; i++ ) {
         DrawCircleV( to_screen( cs.bullets[ i ].pos ), CS_BULLET_RADIUS * CS_TILE_PIXELS, YELLOW );
     }
