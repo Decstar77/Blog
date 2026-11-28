@@ -66,6 +66,62 @@ static constexpr char MAP_CORRIDORS[ CS_MAP_HEIGHT ][ CS_MAP_WIDTH + 1 ] = {
     "################################",
 };
 
+// Defusal (1 bomb site A, tuned for 2v2-3v3): CT defends Site A from left; T attacks via A-Main, Mid, or A-Short
+static constexpr char MAP_WINGMAN[ CS_MAP_HEIGHT ][ CS_MAP_WIDTH + 1 ] = {
+    "################################",
+    "################################",
+    "####........................####",
+    "####........................####",
+    "####.....##......##.........####",
+    "####.....##......##.........####",
+    "####.............##....###..####",
+    "####...................#....####",
+    "####..####...######....#.......#",
+    "#......AAAAAA..#.......#.......#",
+    "#......AAAAAA..#...##..........#",
+    "#.....#AA##AA......##..........#",
+    "#.....#AA##AA......##..........#",
+    "#......AAAAAA..#...##..........#",
+    "#......AAAAAA..#.......#.......#",
+    "####..##...########....#.......#",
+    "####...................#....####",
+    "####.........##........###..####",
+    "####.........##.............####",
+    "####....##..................####",
+    "####....##..................####",
+    "####........................####",
+    "################################",
+    "################################",
+};
+
+// Defusal (2 bomb sites A/B, tuned for 5v5): classic 3-lane layout with A-Long, Mid connectors, and B-Tunnels
+static constexpr char MAP_DUST[ CS_MAP_HEIGHT ][ CS_MAP_WIDTH + 1 ] = {
+    "################################",
+    "#..............................#",
+    "#.....AAAAAA...................#",
+    "#.....AAAAAA...........##......#",
+    "#.....AA##AA....###....##......#",
+    "#.....AAAAAA....#..............#",
+    "#.....AAAAAA....#..............#",
+    "#....####...#####....####......#",
+    "#.......................#......#",
+    "#....#....###....##.....#......#",
+    "#....#....#......##............#",
+    "#.........#....................#",
+    "#.........#....................#",
+    "#....#....#......##............#",
+    "#....#....###....##.....#......#",
+    "#.......................#......#",
+    "#....####...#####....####......#",
+    "#.....BBBBBB....#....#.........#",
+    "#.....BBBBBB....#....#.........#",
+    "#.....BB##BB...................#",
+    "#.....BBBBBB...................#",
+    "#.....BBBBBB....###....##......#",
+    "#...............###....##......#",
+    "################################",
+};
+
 /*
 ==========================
 ==========================
@@ -86,7 +142,35 @@ const char * cs_map_name( MapId mapId ) {
         case MapId::Empty:      return "Empty";
         case MapId::Pillars:    return "Pillars";
         case MapId::Corridors:  return "Corridors";
+        case MapId::Wingman:    return "Wingman";
+        case MapId::Dust:       return "Dust";
         default:                return "Unknown";
+    }
+}
+
+/*
+==========================
+==========================
+*/
+GameMode cs_map_mode( MapId mapId ) {
+    switch ( mapId ) {
+        case MapId::Wingman:
+        case MapId::Dust:
+            return GameMode::Defusal;
+        default:
+            return GameMode::Elimination;
+    }
+}
+
+/*
+==========================
+==========================
+*/
+int cs_map_default_team_size( MapId mapId ) {
+    switch ( mapId ) {
+        case MapId::Wingman:    return 3;
+        case MapId::Dust:       return 5;
+        default:                return 1;
     }
 }
 
@@ -124,8 +208,17 @@ static Map map_create_from_ascii( Arena & arena, MapId id, const char ( &rows )[
     for ( int y = 0; y < CS_MAP_HEIGHT; y++ ) {
         for ( int x = 0; x < CS_MAP_WIDTH; x++ ) {
             char c = rows[ y ][ x ];
-            assert( c == '#' || c == '.' );
-            map.tiles[ y * CS_MAP_WIDTH + x ] = ( c == '#' ) ? Tile::Wall : Tile::Empty;
+            Tile t = Tile::Empty;
+            if ( c == '#' ) {
+                t = Tile::Wall;
+            } else if ( c == 'A' ) {
+                t = Tile::SiteA;
+            } else if ( c == 'B' ) {
+                t = Tile::SiteB;
+            } else {
+                assert( c == '.' );
+            }
+            map.tiles[ y * CS_MAP_WIDTH + x ] = t;
         }
     }
     return map;
@@ -140,6 +233,8 @@ static Map map_create( Arena & arena, MapId mapId ) {
         case MapId::Empty:      return map_create_empty( arena, CS_MAP_WIDTH, CS_MAP_HEIGHT );
         case MapId::Pillars:    return map_create_from_ascii( arena, MapId::Pillars, MAP_PILLARS );
         case MapId::Corridors:  return map_create_from_ascii( arena, MapId::Corridors, MAP_CORRIDORS );
+        case MapId::Wingman:    return map_create_from_ascii( arena, MapId::Wingman, MAP_WINGMAN );
+        case MapId::Dust:       return map_create_from_ascii( arena, MapId::Dust, MAP_DUST );
         default:                assert( false && "Invalid MapId" ); return map_create_empty( arena, CS_MAP_WIDTH, CS_MAP_HEIGHT );
     }
 }
@@ -149,6 +244,9 @@ static Map map_create( Arena & arena, MapId mapId ) {
 ==========================
 */
 void cs_new_game( CSGame & cs, MapId mapId, int playersPerTeam ) {
+    if ( playersPerTeam <= 0 ) {
+        playersPerTeam = cs_map_default_team_size( mapId );
+    }
     assert( playersPerTeam >= 1 && playersPerTeam <= CS_MAX_PLAYERS_PER_TEAM );
 
     if ( cs.arena.base == nullptr ) {
@@ -157,6 +255,7 @@ void cs_new_game( CSGame & cs, MapId mapId, int playersPerTeam ) {
         arena_reset( cs.arena );
     }
 
+    cs.mode = cs_map_mode( mapId );
     cs.map = map_create( cs.arena, mapId );
     cs.bullets = arena_push_array<Bullet>( cs.arena, CS_MAX_BULLETS );
     cs.bulletCount = 0;
@@ -183,8 +282,23 @@ void cs_new_game( CSGame & cs, MapId mapId, int playersPerTeam ) {
         cs.players[ i ] = { i, 0, CS_PLAYER_HEALTH, bluePos, 0.0f, 0.0f };
         cs.players[ playersPerTeam + i ] = { playersPerTeam + i, 1, CS_PLAYER_HEALTH, redPos, CS_PI, 0.0f };
 
-        assert( cs_map_get( cs.map, (int) floorf( bluePos.x ), (int) floorf( bluePos.y ) ) == Tile::Empty );
-        assert( cs_map_get( cs.map, (int) floorf( redPos.x ), (int) floorf( redPos.y ) ) == Tile::Empty );
+        assert( cs_map_get( cs.map, (int) floorf( bluePos.x ), (int) floorf( bluePos.y ) ) != Tile::Wall );
+        assert( cs_map_get( cs.map, (int) floorf( redPos.x ), (int) floorf( redPos.y ) ) != Tile::Wall );
+    }
+
+    // Initialize bomb for Defusal mode (assigned to Red/T slot 0)
+    cs.bomb = {};
+    cs.bomb.carrier = -1;
+    cs.bomb.activeActor = -1;
+    cs.bomb.plantedSite = Tile::Empty;
+    if ( cs.mode == GameMode::Defusal ) {
+        int carrier = playersPerTeam;
+        cs.bomb.state = BombState::Carried;
+        cs.bomb.carrier = carrier;
+        cs.bomb.pos = cs.players[ carrier ].pos;
+        cs.bomb.fuseTimer = CS_BOMB_FUSE_TIME;
+    } else {
+        cs.bomb.state = BombState::None;
     }
 }
 
@@ -489,6 +603,146 @@ static void resolve_player_collisions( CSGame & cs ) {
 ==========================
 ==========================
 */
+static bool is_bomb_site( Tile t ) {
+    return t == Tile::SiteA || t == Tile::SiteB;
+}
+
+/*
+==========================
+==========================
+*/
+// Advances active plant/defuse channels before movement; returns playerNumber frozen while channeling, or -1.
+static int update_bomb_pre_move( CSGame & cs, const PlayerAction * actions ) {
+    Bomb & bomb = cs.bomb;
+
+    if ( bomb.state == BombState::Carried ) {
+        const Player & carrier = cs.players[ bomb.carrier ];
+        Tile site = cs_map_get( cs.map, (int) floorf( carrier.pos.x ), (int) floorf( carrier.pos.y ) );
+        if ( carrier.health > 0 && is_bomb_site( site ) && actions[ bomb.carrier ].interact ) {
+            bomb.activeActor = bomb.carrier;
+            bomb.actionProgress += CS_DT / CS_BOMB_PLANT_TIME;
+            if ( bomb.actionProgress >= 1.0f ) {
+                bomb.state = BombState::Planted;
+                bomb.pos = carrier.pos;
+                bomb.plantedSite = site;
+                bomb.carrier = -1;
+                bomb.activeActor = -1;
+                bomb.actionProgress = 0.0f;
+                bomb.fuseTimer = CS_BOMB_FUSE_TIME;
+                return -1;
+            }
+            return bomb.activeActor;
+        }
+        bomb.activeActor = -1;
+        bomb.actionProgress = 0.0f;
+        return -1;
+    }
+
+    if ( bomb.state == BombState::Planted ) {
+        const float defuseRadSq = CS_BOMB_DEFUSE_RADIUS * CS_BOMB_DEFUSE_RADIUS;
+
+        if ( bomb.activeActor != -1 ) {
+            const Player & p = cs.players[ bomb.activeActor ];
+            float dx = p.pos.x - bomb.pos.x;
+            float dy = p.pos.y - bomb.pos.y;
+            if ( p.health <= 0 || !actions[ bomb.activeActor ].interact || dx * dx + dy * dy > defuseRadSq ) {
+                bomb.activeActor = -1;
+                bomb.actionProgress = 0.0f;
+            }
+        }
+
+        if ( bomb.activeActor == -1 ) {
+            float bestDistSq = defuseRadSq;
+            for ( int i = 0; i < cs.playerCount; i++ ) {
+                const Player & p = cs.players[ i ];
+                if ( p.team != 0 || p.health <= 0 || !actions[ i ].interact ) {
+                    continue;
+                }
+                float dx = p.pos.x - bomb.pos.x;
+                float dy = p.pos.y - bomb.pos.y;
+                float distSq = dx * dx + dy * dy;
+                if ( distSq <= bestDistSq ) {
+                    bestDistSq = distSq;
+                    bomb.activeActor = i;
+                }
+            }
+        }
+
+        if ( bomb.activeActor != -1 ) {
+            bomb.actionProgress += CS_DT / CS_BOMB_DEFUSE_TIME;
+            if ( bomb.actionProgress >= 1.0f ) {
+                bomb.state = BombState::Defused;
+                bomb.activeActor = -1;
+                bomb.actionProgress = 1.0f;
+                return -1;
+            }
+            return bomb.activeActor;
+        }
+    }
+
+    return -1;
+}
+
+/*
+==========================
+==========================
+*/
+static void update_bomb_post_step( CSGame & cs ) {
+    Bomb & bomb = cs.bomb;
+
+    if ( bomb.state == BombState::Carried ) {
+        const Player & carrier = cs.players[ bomb.carrier ];
+        if ( carrier.health <= 0 ) {
+            bomb.state = BombState::Dropped;
+            bomb.pos = carrier.pos;
+            bomb.carrier = -1;
+            bomb.activeActor = -1;
+            bomb.actionProgress = 0.0f;
+        } else {
+            bomb.pos = carrier.pos;
+        }
+        return;
+    }
+
+    if ( bomb.state == BombState::Dropped ) {
+        const float pickupRadSq = CS_BOMB_PICKUP_RADIUS * CS_BOMB_PICKUP_RADIUS;
+        for ( int i = 0; i < cs.playerCount; i++ ) {
+            const Player & p = cs.players[ i ];
+            if ( p.team != 1 || p.health <= 0 ) {
+                continue;
+            }
+            float dx = p.pos.x - bomb.pos.x;
+            float dy = p.pos.y - bomb.pos.y;
+            if ( dx * dx + dy * dy <= pickupRadSq ) {
+                bomb.state = BombState::Carried;
+                bomb.carrier = i;
+                bomb.pos = p.pos;
+                break;
+            }
+        }
+        return;
+    }
+
+    if ( bomb.state == BombState::Planted ) {
+        if ( bomb.activeActor != -1 && cs.players[ bomb.activeActor ].health <= 0 ) {
+            bomb.activeActor = -1;
+            bomb.actionProgress = 0.0f;
+        }
+
+        bomb.fuseTimer -= CS_DT;
+        if ( bomb.fuseTimer <= 0.0f ) {
+            bomb.fuseTimer = 0.0f;
+            bomb.state = BombState::Exploded;
+            bomb.activeActor = -1;
+            bomb.actionProgress = 0.0f;
+        }
+    }
+}
+
+/*
+==========================
+==========================
+*/
 void cs_step( CSGame & cs, const PlayerAction * actions ) {
     int winner;
     if ( cs_is_terminal( cs, winner ) ) {
@@ -496,11 +750,29 @@ void cs_step( CSGame & cs, const PlayerAction * actions ) {
     }
 
     update_tracers( cs );
-    for ( int i = 0; i < cs.playerCount; i++ ) {
-        player_apply_action( cs, cs.players[ i ], actions[ i ] );
+
+    int channelingPlayer = -1;
+    if ( cs.mode == GameMode::Defusal ) {
+        channelingPlayer = update_bomb_pre_move( cs, actions );
     }
+
+    for ( int i = 0; i < cs.playerCount; i++ ) {
+        if ( i == channelingPlayer ) {
+            PlayerAction frozen = {};
+            frozen.rotation = actions[ i ].rotation;
+            player_apply_action( cs, cs.players[ i ], frozen );
+        } else {
+            player_apply_action( cs, cs.players[ i ], actions[ i ] );
+        }
+    }
+
     resolve_player_collisions( cs );
     update_bullets( cs );
+
+    if ( cs.mode == GameMode::Defusal ) {
+        update_bomb_post_step( cs );
+    }
+
     cs.tick++;
 }
 
@@ -528,8 +800,33 @@ bool cs_is_terminal( const CSGame & cs, int & winner ) {
 
     bool dead0 = alive[ 0 ] == 0;
     bool dead1 = alive[ 1 ] == 0;
-
     winner = -1;
+
+    if ( cs.mode == GameMode::Defusal ) {
+        if ( cs.bomb.state == BombState::Defused ) {
+            winner = 0;
+            return true;
+        }
+        if ( cs.bomb.state == BombState::Exploded ) {
+            winner = 1;
+            return true;
+        }
+        if ( dead0 ) {
+            // If all CTs die while bomb is planted, nobody can defuse -> T wins
+            winner = ( dead1 && cs.bomb.state != BombState::Planted ) ? -1 : 1;
+            return true;
+        }
+        if ( dead1 && cs.bomb.state != BombState::Planted ) {
+            winner = 0;
+            return true;
+        }
+        if ( cs.tick >= CS_MAX_TICKS && cs.bomb.state != BombState::Planted ) {
+            winner = 0; // Round time expired before plant -> CT wins
+            return true;
+        }
+        return false;
+    }
+
     if ( dead0 && dead1 ) {
         return true;
     }
@@ -561,21 +858,67 @@ void cs_render( const CSGame & cs ) {
     const Color floorColor = { 40, 44, 52, 255 };
     const Color gridColor = { 50, 55, 64, 255 };
     const Color wallColor = { 120, 124, 135, 255 };
+    const Color siteFloorColor = { 74, 56, 46, 255 };
+    const Color siteGridColor = { 104, 76, 58, 255 };
     const Color playerColors[ 2 ] = { { 80, 160, 255, 255 }, { 255, 90, 80, 255 } };
 
     ClearBackground( floorColor );
 
-    // Map
+    // Map + track site centroids for A / B floor labels
+    float siteAX = 0.0f, siteAY = 0.0f;
+    float siteBX = 0.0f, siteBY = 0.0f;
+    int siteACount = 0, siteBCount = 0;
+
     for ( int y = 0; y < cs.map.height; y++ ) {
         for ( int x = 0; x < cs.map.width; x++ ) {
             int px = x * CS_TILE_PIXELS;
             int py = y * CS_TILE_PIXELS;
-            if ( cs_map_get( cs.map, x, y ) == Tile::Wall ) {
+            Tile t = cs_map_get( cs.map, x, y );
+            if ( t == Tile::Wall ) {
                 DrawRectangle( px, py, CS_TILE_PIXELS, CS_TILE_PIXELS, wallColor );
+            } else if ( t == Tile::SiteA || t == Tile::SiteB ) {
+                DrawRectangle( px, py, CS_TILE_PIXELS, CS_TILE_PIXELS, siteFloorColor );
+                DrawRectangleLines( px, py, CS_TILE_PIXELS, CS_TILE_PIXELS, siteGridColor );
+                if ( t == Tile::SiteA ) {
+                    siteAX += x + 0.5f;
+                    siteAY += y + 0.5f;
+                    siteACount++;
+                } else {
+                    siteBX += x + 0.5f;
+                    siteBY += y + 0.5f;
+                    siteBCount++;
+                }
             } else {
                 DrawRectangleLines( px, py, CS_TILE_PIXELS, CS_TILE_PIXELS, gridColor );
             }
         }
+    }
+
+    if ( siteACount > 0 ) {
+        Vector2 c = to_screen( { siteAX / siteACount, siteAY / siteACount } );
+        int w = MeasureText( "A", 32 );
+        DrawText( "A", (int) c.x - w / 2, (int) c.y - 16, 32, { 255, 195, 110, 110 } );
+    }
+    if ( siteBCount > 0 ) {
+        Vector2 c = to_screen( { siteBX / siteBCount, siteBY / siteBCount } );
+        int w = MeasureText( "B", 32 );
+        DrawText( "B", (int) c.x - w / 2, (int) c.y - 16, 32, { 255, 195, 110, 110 } );
+    }
+
+    // Dropped or planted bomb on the ground
+    if ( cs.bomb.state == BombState::Dropped || cs.bomb.state == BombState::Planted || cs.bomb.state == BombState::Defused ) {
+        Vector2 bp = to_screen( cs.bomb.pos );
+        Color c4Color = { 245, 175, 45, 255 };
+        if ( cs.bomb.state == BombState::Planted ) {
+            float blinkHz = cs.bomb.fuseTimer < 5.0f ? 6.0f : 2.0f;
+            bool blink = fmodf( cs.bomb.fuseTimer * blinkHz, 1.0f ) < 0.5f;
+            c4Color = blink ? RED : ORANGE;
+            DrawCircleLinesV( bp, CS_BOMB_DEFUSE_RADIUS * CS_TILE_PIXELS, { 255, 120, 80, 60 } );
+        } else if ( cs.bomb.state == BombState::Defused ) {
+            c4Color = SKYBLUE;
+        }
+        DrawRectangle( (int) bp.x - 6, (int) bp.y - 5, 12, 10, c4Color );
+        DrawRectangleLines( (int) bp.x - 6, (int) bp.y - 5, 12, 10, BLACK );
     }
 
     // Tracers & bullets
@@ -611,6 +954,11 @@ void cs_render( const CSGame & cs ) {
             DrawLineEx( centre, barrelEnd, 4.0f, c );
             DrawCircleV( centre, r, c );
 
+            // Mark bomb carrier with an orange-gold ring
+            if ( alive && cs.bomb.state == BombState::Carried && cs.bomb.carrier == p.playerNumber ) {
+                DrawCircleLinesV( centre, r + 2.5f, GOLD );
+            }
+
             if ( alive ) {
                 // Health bar
                 float barW = r * 2.4f;
@@ -618,27 +966,57 @@ void cs_render( const CSGame & cs ) {
                 Rectangle bg = { centre.x - barW * 0.5f, centre.y - r - 10.0f, barW, 4.0f };
                 DrawRectangleRec( bg, DARKGRAY );
                 DrawRectangleRec( { bg.x, bg.y, bg.width * frac, bg.height }, GREEN );
+
+                // Plant / defuse channel bar
+                if ( cs.bomb.activeActor == p.playerNumber ) {
+                    bool planting = cs.bomb.state == BombState::Carried;
+                    Color barColor = planting ? ORANGE : SKYBLUE;
+                    Rectangle pbg = { centre.x - barW * 0.6f, centre.y - r - 17.0f, barW * 1.2f, 5.0f };
+                    DrawRectangleRec( pbg, BLACK );
+                    DrawRectangleRec( { pbg.x, pbg.y, pbg.width * fminf( cs.bomb.actionProgress, 1.0f ), pbg.height }, barColor );
+                }
             }
         }
     }
 
     // HUD
     int screenW = cs.map.width * CS_TILE_PIXELS;
-    float timeLeft = ( CS_MAX_TICKS - cs.tick ) * CS_DT;
-    DrawText( TextFormat( "%.1fs", timeLeft ), 6, 6, 16, RAYWHITE );
+    int screenH = cs.map.height * CS_TILE_PIXELS;
+    if ( cs.bomb.state == BombState::Planted ) {
+        const char * siteLabel = cs.bomb.plantedSite == Tile::SiteB ? "B" : "A";
+        DrawText( TextFormat( "BOMB %s %.1fs", siteLabel, cs.bomb.fuseTimer ), 6, 6, 16, RED );
+    } else {
+        float timeLeft = fmaxf( 0.0f, ( CS_MAX_TICKS - cs.tick ) * CS_DT );
+        DrawText( TextFormat( "%.1fs", timeLeft ), 6, 6, 16, RAYWHITE );
+    }
 
     const char * scoreHud = TextFormat( "Blue %d  vs  %d Red", aliveCount[ 0 ], aliveCount[ 1 ] );
     DrawText( scoreHud, ( screenW - MeasureText( scoreHud, 16 ) ) / 2, 6, 16, RAYWHITE );
 
-    const char * mapHud = TextFormat( "%dv%d | %s [1-3] [+/-]", cs.playersPerTeam, cs.playersPerTeam, cs_map_name( cs.map.id ) );
+    const char * mapHud = TextFormat( "%dv%d | %s [1-5] [+/-]", cs.playersPerTeam, cs.playersPerTeam, cs_map_name( cs.map.id ) );
     DrawText( mapHud, screenW - MeasureText( mapHud, 16 ) - 6, 6, 16, RAYWHITE );
+
+    if ( cs.bomb.activeActor != -1 ) {
+        const char * actMsg = cs.bomb.state == BombState::Carried ? "PLANTING BOMB..." : "DEFUSING BOMB...";
+        Color actCol = cs.bomb.state == BombState::Carried ? ORANGE : SKYBLUE;
+        int w = MeasureText( actMsg, 18 );
+        DrawText( actMsg, ( screenW - w ) / 2, screenH - 24, 18, actCol );
+    }
 
     int winner;
     if ( cs_is_terminal( cs, winner ) ) {
         const char * msg = winner < 0 ? "Draw" : ( winner == 0 ? "Blue wins" : "Red wins" );
-        int screenH = cs.map.height * CS_TILE_PIXELS;
-        int w = MeasureText( msg, 40 );
-        DrawText( msg, ( screenW - w ) / 2, screenH / 2 - 40, 40, RAYWHITE );
+        if ( cs.mode == GameMode::Defusal ) {
+            if ( cs.bomb.state == BombState::Defused ) {
+                msg = "Blue wins - Bomb defused";
+            } else if ( cs.bomb.state == BombState::Exploded ) {
+                msg = "Red wins - Bomb exploded";
+            } else if ( cs.tick >= CS_MAX_TICKS && winner == 0 ) {
+                msg = "Blue wins - Time expired";
+            }
+        }
+        int w = MeasureText( msg, 36 );
+        DrawText( msg, ( screenW - w ) / 2, screenH / 2 - 40, 36, RAYWHITE );
         const char * hint = "Press R to restart";
         w = MeasureText( hint, 20 );
         DrawText( hint, ( screenW - w ) / 2, screenH / 2 + 10, 20, LIGHTGRAY );
@@ -658,6 +1036,7 @@ PlayerAction cs_input_from_keyboard( const CSGame & cs, int playerNumber ) {
     a.moveUp = IsKeyDown( KEY_W );
     a.moveDown = IsKeyDown( KEY_S );
     a.shoot = IsMouseButtonDown( MOUSE_BUTTON_LEFT );
+    a.interact = IsKeyDown( KEY_E );
 
     Vector2 mouse = GetMousePosition();
     Vector2 centre = to_screen( p.pos );
