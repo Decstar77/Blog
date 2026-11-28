@@ -1,4 +1,4 @@
-#include "CSGame.h"
+#include "cs_game.h"
 
 #include "raylib.h"
 
@@ -6,13 +6,11 @@
 
 /*
 ===============================================================================
-Simulation
 ===============================================================================
 */
 
 /*
 ==========================
-cs_map_get
 ==========================
 */
 Tile cs_map_get( const Map & map, int x, int y ) {
@@ -24,8 +22,6 @@ Tile cs_map_get( const Map & map, int x, int y ) {
 
 /*
 ==========================
-map_create_empty
-Empty floor with a one-tile wall around the border.
 ==========================
 */
 static Map map_create_empty( Arena & arena, int width, int height ) {
@@ -45,7 +41,6 @@ static Map map_create_empty( Arena & arena, int width, int height ) {
 
 /*
 ==========================
-cs_new_game
 ==========================
 */
 void cs_new_game( CSGame & cs ) {
@@ -68,7 +63,6 @@ void cs_new_game( CSGame & cs ) {
 
 /*
 ==========================
-cs_free
 ==========================
 */
 void cs_free( CSGame & cs ) {
@@ -78,8 +72,6 @@ void cs_free( CSGame & cs ) {
 
 /*
 ==========================
-collide_circle_with_walls
-Pushes a circle out of any wall tile it overlaps.
 ==========================
 */
 static void collide_circle_with_walls( const Map & map, Vec2 & pos, float radius ) {
@@ -117,8 +109,6 @@ static void collide_circle_with_walls( const Map & map, Vec2 & pos, float radius
 
 /*
 ==========================
-wrap_angle
-Maps any angle into [-pi, pi).
 ==========================
 */
 static float wrap_angle( float a ) {
@@ -131,7 +121,6 @@ static float wrap_angle( float a ) {
 
 /*
 ==========================
-cs_turn_toward
 ==========================
 */
 float cs_turn_toward( float facing, float targetAngle ) {
@@ -142,7 +131,6 @@ float cs_turn_toward( float facing, float targetAngle ) {
 
 /*
 ==========================
-player_apply_action
 ==========================
 */
 static void player_apply_action( CSGame & cs, Player & player, const PlayerAction & action ) {
@@ -181,7 +169,6 @@ static void player_apply_action( CSGame & cs, Player & player, const PlayerActio
 
 /*
 ==========================
-update_bullets
 ==========================
 */
 static void update_bullets( CSGame & cs ) {
@@ -216,7 +203,6 @@ static void update_bullets( CSGame & cs ) {
 
 /*
 ==========================
-cs_step
 ==========================
 */
 void cs_step( CSGame & cs, PlayerAction p1, PlayerAction p2 ) {
@@ -233,7 +219,6 @@ void cs_step( CSGame & cs, PlayerAction p1, PlayerAction p2 ) {
 
 /*
 ==========================
-cs_is_terminal
 ==========================
 */
 bool cs_is_terminal( const CSGame & cs, int & winner ) {
@@ -257,7 +242,6 @@ bool cs_is_terminal( const CSGame & cs, int & winner ) {
 
 /*
 ===============================================================================
-Rendering / input (raylib)
 ===============================================================================
 */
 
@@ -267,7 +251,6 @@ static Vector2 to_screen( Vec2 p ) {
 
 /*
 ==========================
-cs_render
 ==========================
 */
 void cs_render( const CSGame & cs ) {
@@ -333,7 +316,6 @@ void cs_render( const CSGame & cs ) {
 
 /*
 ==========================
-cs_input_from_keyboard
 ==========================
 */
 PlayerAction cs_input_from_keyboard( const CSGame & cs, int playerNumber ) {

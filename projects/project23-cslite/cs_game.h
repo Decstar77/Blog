@@ -1,5 +1,6 @@
 #pragma once
-#include "MemoryArena.h"
+
+#include "cs_lib.h"
 
 #include <cstdint>
 
@@ -23,11 +24,6 @@ constexpr float CS_BULLET_RADIUS    = 0.08f;
 constexpr int   CS_BULLET_DAMAGE    = 20;
 constexpr float CS_PI               = 3.14159265f;
 constexpr float CS_TURN_SPEED       = 2.0f * CS_PI;    // rad/s at rotation = +-1 (one full turn per second)
-
-struct Vec2 {
-    float x;
-    float y;
-};
 
 /*
 ===============================================================================
@@ -76,12 +72,12 @@ struct CSGame {
     int tick;
 };
 
-void    cs_new_game( CSGame & cs );
-void    cs_free( CSGame & cs );
-void    cs_step( CSGame & cs, PlayerAction p1, PlayerAction p2 );
-bool    cs_is_terminal( const CSGame & cs, int & winner );  // winner: 0 / 1, or -1 for a draw
-Tile    cs_map_get( const Map & map, int x, int y );         // out of bounds reads as Wall
-float   cs_turn_toward( float facing, float targetAngle );   // rotation input in [-1, 1] that turns facing toward targetAngle
+void            cs_new_game( CSGame & cs );
+void            cs_free( CSGame & cs );
+void            cs_step( CSGame & cs, PlayerAction p1, PlayerAction p2 );
+bool            cs_is_terminal( const CSGame & cs, int & winner );  // winner: 0 / 1, or -1 for a draw
+Tile            cs_map_get( const Map & map, int x, int y );         // out of bounds reads as Wall
+float           cs_turn_toward( float facing, float targetAngle );   // rotation input in [-1, 1] that turns facing toward targetAngle
 
 // Renderin
 constexpr int   CS_TILE_PIXELS = 28;

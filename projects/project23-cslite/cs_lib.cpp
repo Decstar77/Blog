@@ -1,9 +1,55 @@
-#include "MemoryArena.h"
+#include "cs_lib.h"
 
+#include <random>
 #include <cassert>
 #include <cstdint>
 #include <cstdlib>
 #include <cstring>
+
+/*
+==========================
+==========================
+*/
+static std::mt19937 & util_rng() {
+    thread_local std::mt19937 rng( 1234u );
+    return rng;
+}
+
+/*
+==========================
+==========================
+*/
+float random_uniform() {
+    std::uniform_real_distribution<float> dist( 0.0f, 1.0f );
+    return dist( util_rng() );
+}
+
+/*
+==========================
+==========================
+*/
+float random_uniform( float min, float max ) {
+    std::uniform_real_distribution<float> dist( min, max );
+    return dist( util_rng() );
+}
+
+/*
+==========================
+==========================
+*/
+float random_normal() {
+    std::normal_distribution<float> dist( 0.0f, 1.0f );
+    return dist( util_rng() );
+}
+
+/*
+==========================
+==========================
+*/
+int random_int( int max ) {
+    std::uniform_int_distribution<int> dist( 0, max - 1 );
+    return dist( util_rng() );
+}
 
 /*
 ==========================
@@ -33,7 +79,7 @@ void arena_free( Arena & arena ) {
 */
 void * arena_push( Arena & arena, size_t sizeBytes, size_t alignment ) {
     assert( arena.base != nullptr );
-    assert( alignment != 0 && ( alignment & ( alignment - 1 ) ) == 0 );   // power of two
+    assert( alignment != 0 && ( alignment & ( alignment - 1 ) ) == 0 ); // power of two
 
     uintptr_t start = (uintptr_t) arena.base + arena.offset;
     uintptr_t aligned = ( start + alignment - 1 ) & ~( (uintptr_t) alignment - 1 );

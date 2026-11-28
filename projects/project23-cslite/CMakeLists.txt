@@ -1,4 +1,4 @@
-﻿# CMakeList.txt : CMake project for ProximalPolicyOptim, include source and define
+﻿# CMakeList.txt : CMake project for CSLite, include source and define
 # project specific logic here.
 #
 cmake_minimum_required (VERSION 3.10)
@@ -9,7 +9,7 @@ if (POLICY CMP0141)
   set(CMAKE_MSVC_DEBUG_INFORMATION_FORMAT "$<IF:$<AND:$<C_COMPILER_ID:MSVC>,$<CXX_COMPILER_ID:MSVC>>,$<$<CONFIG:Debug,RelWithDebInfo>:EditAndContinue>,$<$<CONFIG:Debug,RelWithDebInfo>:ProgramDatabase>>")
 endif()
 
-project ("ProximalPolicyOptim")
+project ("CSLite")
 
 # raylib, fetched and built from source at configure time
 include(FetchContent)
@@ -24,11 +24,11 @@ FetchContent_Declare(
 FetchContent_MakeAvailable(raylib)
 
 # Add source to this project's executable.
-add_executable (ProximalPolicyOptim "Main.cpp" "CSPPO.h" "CSPPO.cpp" "ProximalPolicyOptim.cpp" "ProximalPolicyOptim.h" "Tensor.h" "Tensor.cpp" "Network.h" "Network.cpp" "CSGame.h" "CSGame.cpp" "MemoryArena.h" "MemoryArena.cpp" "Util.h" "Util.cpp" )
-target_link_libraries(ProximalPolicyOptim PRIVATE raylib)
+add_executable (CSLite "main.cpp" "cs_game.h" "cs_game.cpp" "cs_lib.h" "cs_lib.cpp" )
+target_link_libraries(CSLite PRIVATE raylib)
 
 if (CMAKE_VERSION VERSION_GREATER 3.12)
-  set_property(TARGET ProximalPolicyOptim PROPERTY CXX_STANDARD 20)
+  set_property(TARGET CSLite PROPERTY CXX_STANDARD 20)
 endif()
 
 # TODO: Add tests and install targets if needed.
