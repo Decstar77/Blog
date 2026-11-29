@@ -90,7 +90,7 @@ static uint32_t br_u32( ByteReader & r ) {
 ==========================
 ==========================
 */
-static void lockstep_prepare_match( LockstepSession & ls, SimState & sim, uint32_t seed, uint8_t playerCount, uint8_t turnDelay ) {
+static void lockstep_prepare_match( LockstepSession & ls, SimState & sim, uint32_t seed, uint8_t playerCount, uint8_t turnDelay, const MapAsset * customMap = nullptr ) {
     ls.matchSeed = seed;
     ls.playerCount = playerCount;
     ls.turnDelay = turnDelay;
@@ -109,7 +109,11 @@ static void lockstep_prepare_match( LockstepSession & ls, SimState & sim, uint32
     memset( ls.localHashAtTurn, 0, sizeof( ls.localHashAtTurn ) );
     memset( ls.localHashValid, 0, sizeof( ls.localHashValid ) );
 
-    sim_init_skirmish( sim, seed, playerCount );
+    if ( customMap != nullptr ) {
+        sim_init_from_map( sim, *customMap, seed, playerCount );
+    } else {
+        sim_init_skirmish( sim, seed, playerCount );
+    }
 
     // Pre-confirm initial turns [0 .. turnDelay - 1] with empty commands so simulation starts smoothly without initial stall
     for ( uint32_t t = 0; t < (uint32_t) turnDelay; ++t ) {
@@ -166,6 +170,25 @@ bool lockstep_start_solo( LockstepSession & ls, SimState & sim, uint32_t seed ) 
     ls.peerConnected[1] = true;
 
     lockstep_prepare_match( ls, sim, seed, 2, 0 );
+    return true;
+}
+
+/*
+==========================
+==========================
+*/
+bool lockstep_start_solo_map( LockstepSession & ls, SimState & sim, const MapAsset & asset, uint32_t seed ) {
+    lockstep_shutdown( ls );
+    ls.transport = net_transport_create_local();
+    ls.transport.host( ls.transport.ctx, 0, 1 );
+    ls.soloMode = true;
+    ls.isHost = true;
+    ls.localPlayerId = 0;
+    ls.peerConnected[0] = true;
+    ls.peerConnected[1] = true;
+
+    uint8_t players = asset.startCount >= 2 ? asset.startCount : 2;
+    lockstep_prepare_match( ls, sim, seed, players, 0, &asset );
     return true;
 }
 

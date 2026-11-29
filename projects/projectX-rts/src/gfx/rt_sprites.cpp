@@ -1,8 +1,14 @@
 #include "gfx/rt_sprites.h"
 #include "core/rt_assets.h"
 
+#include <algorithm>
 #include <cstdint>
 #include <cstdio>
+#include <fstream>
+#include <nlohmann/json.hpp>
+#include <string>
+
+using json = nlohmann::json;
 
 /*
 ==========================
@@ -19,6 +25,183 @@ static Texture2D try_load_asset_texture( const char * relPath ) {
         SetTextureFilter( tex, TEXTURE_FILTER_POINT );
     }
     return tex;
+}
+
+/*
+==========================
+Load a 16-tile PixelLab Wang tileset sheet + corner metadata JSON
+==========================
+*/
+static bool load_wang_tileset( WangTileset & out, const char * sheetRelPath, const char * metaRelPath ) {
+    out = {};
+    if ( !assets_file_exists( sheetRelPath ) || !assets_file_exists( metaRelPath ) ) {
+        return false;
+    }
+
+    try {
+        std::ifstream ifs( assets_path( metaRelPath ) );
+        if ( !ifs.is_open() ) {
+            return false;
+        }
+        json j;
+        ifs >> j;
+
+        if ( !j.contains( "tileset_data" ) || !j["tileset_data"].contains( "tiles" ) ) {
+            return false;
+        }
+
+        int loadedMaskCount = 0;
+        for ( const auto & tile : j["tileset_data"]["tiles"] ) {
+            if ( !tile.contains( "corners" ) || !tile.contains( "bounding_box" ) ) {
+                continue;
+            }
+            const auto & c = tile["corners"];
+            const auto & bb = tile["bounding_box"];
+            int nw = ( c.value( "NW", "lower" ) == "upper" ) ? 1 : 0;
+            int ne = ( c.value( "NE", "lower" ) == "upper" ) ? 1 : 0;
+            int sw = ( c.value( "SW", "lower" ) == "upper" ) ? 1 : 0;
+            int se = ( c.value( "SE", "lower" ) == "upper" ) ? 1 : 0;
+            int mask = ( nw << 3 ) | ( ne << 2 ) | ( sw << 1 ) | se;
+
+            out.rects[mask] = {
+                (float) bb.value( "x", 0 ),
+                (float) bb.value( "y", 0 ),
+                (float) bb.value( "width", BUILD_TILE_PX ),
+                (float) bb.value( "height", BUILD_TILE_PX )
+            };
+            loadedMaskCount++;
+        }
+
+        if ( loadedMaskCount < 16 ) {
+            return false;
+        }
+
+        out.sheet = try_load_asset_texture( sheetRelPath );
+        if ( out.sheet.id == 0 ) {
+            return false;
+        }
+        out.loaded = true;
+        return true;
+    } catch ( ... ) {
+        return false;
+    }
+}
+
+/*
+==========================
+Map PixelLab direction name -> sim Entity::facing index (0=E,1=SE,2=S,3=SW,4=W,5=NW,6=N,7=NE)
+==========================
+*/
+static int direction_name_to_facing( const std::string & dir ) {
+    if ( dir == "east" )       return 0;
+    if ( dir == "south-east" ) return 1;
+    if ( dir == "south" )      return 2;
+    if ( dir == "south-west" ) return 3;
+    if ( dir == "west" )       return 4;
+    if ( dir == "north-west" ) return 5;
+    if ( dir == "north" )      return 6;
+    if ( dir == "north-east" ) return 7;
+    return -1;
+}
+
+/*
+==========================
+Recolor vivid red team-accent pixels on a unit sheet into team color for player p
+==========================
+*/
+static Texture2D make_team_recolored_sheet( const Image & baseImg, uint8_t playerId ) {
+    Image copy = ImageCopy( baseImg );
+    if ( playerId != 0 ) {
+        Color prim = team_color_primary( playerId );
+        Color dark = team_color_dark( playerId );
+        Color * pixels = LoadImageColors( copy );
+        int total = copy.width * copy.height;
+        for ( int i = 0; i < total; ++i ) {
+            Color c = pixels[i];
+            if ( c.a == 0 ) {
+                continue;
+            }
+            if ( c.r >= 100 && (float) c.r > (float) c.g * 1.7f && (float) c.r > (float) c.b * 1.7f ) {
+                float t = ( (float) c.r - 90.0f ) / 165.0f;
+                t = std::clamp( t, 0.0f, 1.0f );
+                Color outCol;
+                outCol.r = (unsigned char) ( (float) dark.r + ( (float) prim.r - (float) dark.r ) * t );
+                outCol.g = (unsigned char) ( (float) dark.g + ( (float) prim.g - (float) dark.g ) * t );
+                outCol.b = (unsigned char) ( (float) dark.b + ( (float) prim.b - (float) dark.b ) * t );
+                outCol.a = c.a;
+                int x = i % copy.width;
+                int y = i / copy.width;
+                ImageDrawPixel( &copy, x, y, outCol );
+            }
+        }
+        UnloadImageColors( pixels );
+    }
+    Texture2D tex = LoadTextureFromImage( copy );
+    SetTextureFilter( tex, TEXTURE_FILTER_POINT );
+    UnloadImage( copy );
+    return tex;
+}
+
+/*
+==========================
+Load an 8-direction PixelLab character spritesheet + layout JSON
+==========================
+*/
+static bool load_directional_unit_sheet( DirectionalSpriteSheet & out, const char * sheetRelPath, const char * metaRelPath ) {
+    out = {};
+    if ( !assets_file_exists( sheetRelPath ) || !assets_file_exists( metaRelPath ) ) {
+        return false;
+    }
+
+    try {
+        std::ifstream ifs( assets_path( metaRelPath ) );
+        if ( !ifs.is_open() ) {
+            return false;
+        }
+        json j;
+        ifs >> j;
+
+        const auto & ss = j["spritesheet"];
+        out.frameW = ss["cell_size"].value( "width", 32 );
+        out.frameH = ss["cell_size"].value( "height", 32 );
+
+        // Default rect fallback
+        for ( int f = 0; f < 8; ++f ) {
+            out.dirRects[f] = { 0.0f, 0.0f, (float) out.frameW, (float) out.frameH };
+        }
+
+        if ( ss.contains( "rows" ) && ss["rows"].is_array() && !ss["rows"].empty() ) {
+            const auto & row0 = ss["rows"][0];
+            if ( row0.contains( "directions" ) && row0["directions"].is_array() ) {
+                int col = 0;
+                for ( const auto & dirVal : row0["directions"] ) {
+                    int facing = direction_name_to_facing( dirVal.get<std::string>() );
+                    if ( facing >= 0 && facing < 8 ) {
+                        out.dirRects[facing] = {
+                            (float) ( col * out.frameW ),
+                            0.0f,
+                            (float) out.frameW,
+                            (float) out.frameH
+                        };
+                    }
+                    col++;
+                }
+            }
+        }
+
+        Image baseImg = LoadImage( assets_path( sheetRelPath ).c_str() );
+        if ( baseImg.data == nullptr ) {
+            return false;
+        }
+        for ( uint8_t p = 0; p < MAX_PLAYERS; ++p ) {
+            out.teamSheets[p] = make_team_recolored_sheet( baseImg, p );
+        }
+        UnloadImage( baseImg );
+        out.loaded = true;
+        return true;
+    } catch ( ... ) {
+        return false;
+    }
 }
 
 /*
@@ -83,6 +266,22 @@ static Texture2D make_grass_tile( int variant ) {
                 ImageDrawPixel( &img, x, y, { 46, 68, 38, 255 } );
             } else if ( r == 11 ) {
                 ImageDrawPixel( &img, x, y, { 78, 106, 56, 255 } );
+            }
+        }
+    }
+    return upload_pixel_texture( img );
+}
+
+static Texture2D make_stone_tile( int variant ) {
+    Image img = GenImageColor( 32, 32, { 92, 102, 114, 255 } );
+    for ( int y = 0; y < 32; ++y ) {
+        for ( int x = 0; x < 32; ++x ) {
+            uint32_t h = tile_hash( (uint32_t) x, (uint32_t) y, (uint32_t) ( variant + 30 ) );
+            uint32_t r = h & 31u;
+            if ( r < 6 ) {
+                ImageDrawPixel( &img, x, y, { 112, 122, 136, 255 } );
+            } else if ( r < 12 ) {
+                ImageDrawPixel( &img, x, y, { 72, 80, 92, 255 } );
             }
         }
     }
@@ -407,12 +606,20 @@ static Texture2D make_scaffold_tile() {
 ==========================
 */
 void sprites_init( SpriteBank & bank ) {
+    bank = {};
     char pathBuf[128];
+
+    // Load PixelLab 16-tile Grass <-> Stone Wang autotileset
+    load_wang_tileset( bank.grassStoneWang, "sprites/terrain/grass_stone_sheet.png", "sprites/terrain/grass_stone_metadata.json" );
 
     for ( int i = 0; i < 4; ++i ) {
         snprintf( pathBuf, sizeof( pathBuf ), "sprites/terrain/grass_%d.png", i );
         bank.terrainGrass[i] = try_load_asset_texture( pathBuf );
         if ( bank.terrainGrass[i].id == 0 ) bank.terrainGrass[i] = make_grass_tile( i );
+
+        snprintf( pathBuf, sizeof( pathBuf ), "sprites/terrain/stone_%d.png", i );
+        bank.terrainStone[i] = try_load_asset_texture( pathBuf );
+        if ( bank.terrainStone[i].id == 0 ) bank.terrainStone[i] = make_stone_tile( i );
 
         snprintf( pathBuf, sizeof( pathBuf ), "sprites/terrain/dirt_%d.png", i );
         bank.terrainDirt[i] = try_load_asset_texture( pathBuf );
@@ -439,6 +646,13 @@ void sprites_init( SpriteBank & bank ) {
     bank.scaffoldTile = try_load_asset_texture( "sprites/buildings/scaffold.png" );
     if ( bank.scaffoldTile.id == 0 ) bank.scaffoldTile = make_scaffold_tile();
 
+    // Load PixelLab 8-direction unit sheets (with per-player team color recoloring)
+    load_directional_unit_sheet(
+        bank.unitSheets[Entity_Marine],
+        "sprites/units/marine/Terran_Marine-Idle.png",
+        "sprites/units/marine/Terran_Marine-Idle.json"
+    );
+
     for ( uint8_t p = 0; p < MAX_PLAYERS; ++p ) {
         Color prim = team_color_primary( p );
         Color dark = team_color_dark( p );
@@ -458,8 +672,12 @@ void sprites_init( SpriteBank & bank ) {
 ==========================
 */
 void sprites_shutdown( SpriteBank & bank ) {
+    if ( bank.grassStoneWang.loaded && bank.grassStoneWang.sheet.id != 0 ) {
+        UnloadTexture( bank.grassStoneWang.sheet );
+    }
     for ( int i = 0; i < 4; ++i ) {
         UnloadTexture( bank.terrainGrass[i] );
+        UnloadTexture( bank.terrainStone[i] );
         UnloadTexture( bank.terrainDirt[i] );
         UnloadTexture( bank.terrainMetal[i] );
         UnloadTexture( bank.terrainCliff[i] );
@@ -469,6 +687,16 @@ void sprites_shutdown( SpriteBank & bank ) {
     }
     UnloadTexture( bank.geyser );
     UnloadTexture( bank.scaffoldTile );
+
+    for ( int k = 1; k < Entity_KindCount; ++k ) {
+        if ( bank.unitSheets[k].loaded ) {
+            for ( uint8_t p = 0; p < MAX_PLAYERS; ++p ) {
+                if ( bank.unitSheets[k].teamSheets[p].id != 0 ) {
+                    UnloadTexture( bank.unitSheets[k].teamSheets[p] );
+                }
+            }
+        }
+    }
 
     for ( uint8_t p = 0; p < MAX_PLAYERS; ++p ) {
         for ( int k = 1; k < Entity_KindCount; ++k ) {

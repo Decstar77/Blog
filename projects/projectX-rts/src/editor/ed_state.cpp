@@ -70,7 +70,7 @@ void editor_reset_camera( EditorState & ed, int screenW, int screenH ) {
 void editor_init( EditorState & ed, int screenW, int screenH ) {
     ed = {};
     ed.activeTool = Tool_Terrain;
-    ed.activeTerrain = Terrain_Dirt;
+    ed.activeTerrain = Terrain_Stone;
     ed.brushRadius = 0;
     ed.symmetry = Sym_None;
     ed.activeStartPlayer = 0;
@@ -79,22 +79,22 @@ void editor_init( EditorState & ed, int screenW, int screenH ) {
     ed.showBuildGrid = true;
     ed.showWalkClearance = false;
     ed.showStartFootprints = true;
-    snprintf( ed.fileNameBuf, sizeof( ed.fileNameBuf ), "%s", "skirmish_2p.json" );
+    snprintf( ed.fileNameBuf, sizeof( ed.fileNameBuf ), "%s", "test_map.json" );
 
     editor_reset_camera( ed, screenW, screenH );
 
-    std::string defaultPath = assets_path( "maps/skirmish_2p.json" );
-    if ( assets_file_exists( "maps/skirmish_2p.json" ) && editor_load_map( ed, defaultPath.c_str() ) ) {
-        editor_set_status( ed, "Loaded assets/maps/skirmish_2p.json" );
+    std::string defaultPath = assets_path( "maps/test_map.json" );
+    if ( assets_file_exists( "maps/test_map.json" ) && editor_load_map( ed, defaultPath.c_str() ) ) {
+        editor_set_status( ed, "Loaded assets/maps/test_map.json" );
     } else {
-        map_asset_make_default_skirmish_2p( ed.map, 101u );
+        map_asset_make_test_map( ed.map, 202u );
         editor_rebuild_preview( ed );
         ed.currentFilePath = defaultPath;
         if ( map_asset_save_json( ed.map, defaultPath.c_str() ) ) {
             ed.dirty = false;
-            editor_set_status( ed, "Created default assets/maps/skirmish_2p.json" );
+            editor_set_status( ed, "Created assets/maps/test_map.json" );
         } else {
-            editor_set_status( ed, "Loaded built-in default skirmish map" );
+            editor_set_status( ed, "Loaded built-in Grass-Stone test map" );
         }
     }
     editor_refresh_map_list( ed );
@@ -156,6 +156,14 @@ void editor_load_default_skirmish( EditorState & ed ) {
     ed.dirty = true;
     editor_rebuild_preview( ed );
     editor_set_status( ed, "Reset to default 2P Skirmish layout" );
+}
+
+void editor_load_test_map( EditorState & ed ) {
+    editor_push_undo( ed );
+    map_asset_make_test_map( ed.map, 202u );
+    ed.dirty = true;
+    editor_rebuild_preview( ed );
+    editor_set_status( ed, "Reset to Grass-Stone Test Map template" );
 }
 
 bool editor_save_map( EditorState & ed, const char * filePath ) {
@@ -241,6 +249,30 @@ static void erase_objects_at_tile( EditorState & ed, int32_t bx, int32_t by ) {
         }
     }
     ed.map.startCount = sw;
+
+    uint16_t uw = 0;
+    for ( uint16_t i = 0; i < ed.map.unitCount; ++i ) {
+        const MapUnitDef & u = ed.map.units[i];
+        if ( u.buildX != bx || u.buildY != by ) {
+            ed.map.units[uw++] = u;
+        }
+    }
+    ed.map.unitCount = uw;
+}
+
+static void place_unit( EditorState & ed, EntityKind kind, uint8_t player, int32_t bx, int32_t by ) {
+    if ( !map_in_build_bounds( bx, by ) ) {
+        return;
+    }
+    for ( uint16_t i = 0; i < ed.map.unitCount; ++i ) {
+        if ( ed.map.units[i].buildX == bx && ed.map.units[i].buildY == by ) {
+            ed.map.units[i] = { kind, player, bx, by };
+            return;
+        }
+    }
+    if ( ed.map.unitCount < MAX_MAP_UNITS ) {
+        ed.map.units[ed.map.unitCount++] = { kind, player, bx, by };
+    }
 }
 
 static void place_resource( EditorState & ed, ResourceKind kind, int32_t bx, int32_t by, int32_t amount ) {
@@ -330,6 +362,16 @@ void editor_apply_tool_at( EditorState & ed, int32_t bx, int32_t by ) {
                 int32_t sx = 0, sy = 0;
                 compute_sym_coord( ed.symmetry, bx, by, 4, 3, sx, sy );
                 place_start( ed, otherPlayer, sx, sy );
+            }
+        }
+    } else if ( ed.activeTool == Tool_Marine ) {
+        place_unit( ed, Entity_Marine, ed.activeStartPlayer, bx, by );
+        if ( ed.symmetry != Sym_None ) {
+            uint8_t otherPlayer = (uint8_t) ( ed.activeStartPlayer ^ 1u );
+            if ( otherPlayer < MAX_PLAYERS ) {
+                int32_t sx = 0, sy = 0;
+                compute_sym_coord( ed.symmetry, bx, by, 1, 1, sx, sy );
+                place_unit( ed, Entity_Marine, otherPlayer, sx, sy );
             }
         }
     } else if ( ed.activeTool == Tool_Eraser ) {

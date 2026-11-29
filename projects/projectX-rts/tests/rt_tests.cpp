@@ -486,22 +486,23 @@ Test 7: JSON Map Serialization Round-Trip & Sim Init Determinism
 */
 static bool test_json_map_io() {
     MapAsset original = {};
-    map_asset_make_default_skirmish_2p( original, 101u );
+    map_asset_make_test_map( original, 202u );
 
     std::string err;
-    CHECK( map_asset_validate( original, &err ), "default skirmish MapAsset validates" );
+    CHECK( map_asset_validate( original, &err ), "test MapAsset validates" );
+    CHECK( original.unitCount > 0, "test map defines pre-placed Marines" );
     uint32_t origHash = map_asset_compute_hash( original );
 
-    std::string tmpPath = assets_path( "maps/_test_roundtrip.json" );
-    CHECK( map_asset_save_json( original, tmpPath.c_str(), &err ), "map_asset_save_json succeeded" );
+    std::string mapPath = assets_path( "maps/test_map.json" );
+    CHECK( map_asset_save_json( original, mapPath.c_str(), &err ), "map_asset_save_json succeeded" );
 
     MapAsset reloaded = {};
-    CHECK( map_asset_load_json( tmpPath.c_str(), reloaded, &err ), "map_asset_load_json succeeded" );
-    remove( tmpPath.c_str() );
+    CHECK( map_asset_load_json( mapPath.c_str(), reloaded, &err ), "map_asset_load_json succeeded" );
 
     CHECK( map_asset_compute_hash( reloaded ) == origHash, "reloaded map hash matches original" );
     CHECK( reloaded.startCount == original.startCount, "startCount matches" );
     CHECK( reloaded.resourceCount == original.resourceCount, "resourceCount matches" );
+    CHECK( reloaded.unitCount == original.unitCount, "unitCount matches" );
 
     Arena perm1 = arena_create( MEGABYTES( 16 ) );
     Arena perm2 = arena_create( MEGABYTES( 16 ) );
@@ -511,6 +512,14 @@ static bool test_json_map_io() {
     sim_init_from_map( *s2, reloaded, 555u, 2 );
     CHECK( s1->lastStateHash == s2->lastStateHash, "sim_init_from_map produces bit-exact hash after JSON round-trip" );
     CHECK( s1->resourceCount == original.resourceCount, "sim spawned all map resources" );
+
+    int marineCount = 0;
+    for ( int32_t i = 0; i < MAX_ENTITIES; ++i ) {
+        if ( s2->entities[i].alive && s2->entities[i].kind == Entity_Marine ) {
+            marineCount++;
+        }
+    }
+    CHECK( marineCount == (int) original.unitCount, "sim spawned all pre-placed Marines from test_map.json" );
 
     arena_free( perm1 );
     arena_free( perm2 );

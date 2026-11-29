@@ -333,9 +333,8 @@ void render_world( const RenderContext & rc, const SimState & sim, const InputSt
                 DrawEllipseLines( cx, cy + r - 2, (float) ( r + 2 ), (float) ( ( r + 2 ) * 0.6f ), { 230, 230, 230, 160 } );
             }
 
-            int tw = tex.width;
-            int th = tex.height;
-            DrawTexture( tex, cx - tw / 2, cy - th / 2, WHITE );
+            render_draw_unit_sprite( rc.sprites, e.kind, e.owner, e.facing, (float) cx, (float) cy );
+            int th = rc.sprites.unitSheets[e.kind].loaded ? ( rc.sprites.unitSheets[e.kind].frameH + 6 ) : tex.height;
 
             // Directional turret cannon for Tank
             if ( e.kind == Entity_Tank ) {

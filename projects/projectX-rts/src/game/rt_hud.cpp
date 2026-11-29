@@ -1,4 +1,6 @@
 #include "game/rt_hud.h"
+#include "core/rt_assets.h"
+#include "sim/rt_map_io.h"
 
 #include <cstdio>
 #include <cstring>
@@ -69,8 +71,14 @@ void hud_update_and_draw_menu( HudState & hud, LockstepSession & ls, SimState & 
     DrawText( sub, 320 - MeasureText( sub, 10 ) / 2, 88, 10, { 150, 174, 198, 255 } );
 
     if ( hud.screen == AppScreen_Menu ) {
-        if ( ui_button( { 200, 114, 240, 28 }, "SOLO SANDBOX (P1 / P2 TAB)", mouseVirtual, true, { 48, 86, 62, 255 } ) ) {
-            lockstep_start_solo( ls, sim, 1337u );
+        if ( ui_button( { 200, 114, 240, 28 }, "SOLO TEST MAP (P1 / P2 TAB)", mouseVirtual, true, { 48, 86, 62, 255 } ) ) {
+            MapAsset mapAsset = {};
+            std::string testMapPath = assets_path( "maps/test_map.json" );
+            if ( !assets_file_exists( "maps/test_map.json" ) || !map_asset_load_json( testMapPath.c_str(), mapAsset ) ) {
+                map_asset_make_test_map( mapAsset, 202u );
+                map_asset_save_json( mapAsset, testMapPath.c_str() );
+            }
+            lockstep_start_solo_map( ls, sim, mapAsset, 1337u );
             input_init( input, 0 );
             camera_center_on( cam, fx_to_float( sim.players[0].startPos.x ), fx_to_float( sim.players[0].startPos.y ) );
             hud.screen = AppScreen_InGame;
@@ -432,7 +440,10 @@ void hud_draw_ingame( const HudState & hud, const SpriteBank & sprites, const Si
             if ( t == Terrain_Grass ) {
                 continue;
             }
-            Color c = ( t == Terrain_Cliff ) ? Color { 34, 30, 28, 255 } : ( t == Terrain_Dirt ? Color { 86, 74, 54, 255 } : Color { 68, 74, 82, 255 } );
+            Color c = { 68, 74, 82, 255 };
+            if ( t == Terrain_Cliff )      c = { 34, 30, 28, 255 };
+            else if ( t == Terrain_Stone ) c = { 104, 114, 128, 255 };
+            else if ( t == Terrain_Dirt )  c = { 86, 74, 54, 255 };
             DrawRectangle( (int) ( MINIMAP_RECT.x + (float) bx * mmScaleX ), (int) ( MINIMAP_RECT.y + (float) by * mmScaleY ), 2, 2, c );
         }
     }

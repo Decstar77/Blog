@@ -12,6 +12,7 @@ Map terrain, build occupancy (32x32 px) and walk sub-grid (16x16 px)
 */
 enum TileTerrain : uint8_t {
     Terrain_Grass = 0,
+    Terrain_Stone,
     Terrain_Dirt,
     Terrain_Metal,
     Terrain_Cliff, // unwalkable & unbuildable

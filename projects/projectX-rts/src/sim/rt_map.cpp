@@ -113,13 +113,13 @@ void map_init_skirmish_2p( SimMap & map, SimRng & rng ) {
         map_set_build_tile( map, MAP_BUILD_W - 1, i, Terrain_Cliff );
     }
 
-    // Dirt roads / base floor aesthetics
-    map_paint_rect_sym( map, 3, 3, 20, 20, Terrain_Dirt );
+    // Stone roads / base floor aesthetics (autotiles seamlessly with Grass via Wang tileset)
+    map_paint_rect_sym( map, 3, 3, 20, 20, Terrain_Stone );
     map_paint_rect_sym( map, 7, 7, 15, 14, Terrain_Metal );
     // Natural expansion pad
-    map_paint_rect_sym( map, 22, 4, 34, 15, Terrain_Dirt );
-    // Center battlefield dirt plaza
-    map_paint_rect_sym( map, 24, 24, 39, 39, Terrain_Dirt );
+    map_paint_rect_sym( map, 22, 4, 34, 15, Terrain_Stone );
+    // Center battlefield stone plaza
+    map_paint_rect_sym( map, 24, 24, 39, 39, Terrain_Stone );
 
     // Main base protective ridge with a clean 4-build-tile wide choke (8 walk tiles) at x=16..19, y=21
     map_paint_rect_sym( map, 1, 21, 14, 22, Terrain_Cliff );

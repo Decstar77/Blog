@@ -12,7 +12,8 @@
 */
 static const char * terrain_name( TileTerrain t ) {
     switch ( t ) {
-        case Terrain_Grass: return "Grass";
+        case Terrain_Grass: return "Grass (Wang)";
+        case Terrain_Stone: return "Stone (Wang)";
         case Terrain_Dirt:  return "Dirt";
         case Terrain_Metal: return "Metal";
         case Terrain_Cliff: return "Cliff (Blocked)";
@@ -30,6 +31,9 @@ void editor_draw_ui( EditorState & ed, int screenW, int screenH, int32_t hoverBx
         if ( ImGui::BeginMenu( "File" ) ) {
             if ( ImGui::MenuItem( "New Empty Map (Grass)" ) ) {
                 editor_new_map( ed, Terrain_Grass );
+            }
+            if ( ImGui::MenuItem( "Load Grass-Stone Test Map Template" ) ) {
+                editor_load_test_map( ed );
             }
             if ( ImGui::MenuItem( "Load Default 2P Skirmish Template" ) ) {
                 editor_load_default_skirmish( ed );
@@ -80,8 +84,15 @@ void editor_draw_ui( EditorState & ed, int screenW, int screenH, int32_t hoverBx
     ImGuiWindowFlags sideFlags = ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoCollapse;
     if ( ImGui::Begin( "Tools & Palette", nullptr, sideFlags ) ) {
         ImGui::TextUnformatted( "Active Tool" );
-        const char * toolNames[] = { "Terrain Brush", "Mineral Patch (2x1)", "Vespene Geyser (4x2)", "Start Location (4x3)", "Object Eraser" };
-        for ( int i = 0; i < 5; ++i ) {
+        const char * toolNames[] = {
+            "Terrain Brush",
+            "Mineral Patch (2x1)",
+            "Vespene Geyser (4x2)",
+            "Start Location (4x3)",
+            "Terran Marine (Unit)",
+            "Object Eraser"
+        };
+        for ( int i = 0; i < 6; ++i ) {
             bool sel = ( (int) ed.activeTool == i );
             if ( ImGui::Selectable( toolNames[i], sel ) ) {
                 ed.activeTool = (EditorTool) i;
@@ -91,14 +102,15 @@ void editor_draw_ui( EditorState & ed, int screenW, int screenH, int32_t hoverBx
         ImGui::Separator();
         if ( ed.activeTool == Tool_Terrain ) {
             ImGui::TextUnformatted( "Terrain Type" );
-            const TileTerrain terrains[4] = { Terrain_Grass, Terrain_Dirt, Terrain_Metal, Terrain_Cliff };
-            const ImVec4 swatches[4] = {
+            const TileTerrain terrains[5] = { Terrain_Grass, Terrain_Stone, Terrain_Dirt, Terrain_Metal, Terrain_Cliff };
+            const ImVec4 swatches[5] = {
                 { 0.25f, 0.48f, 0.22f, 1.0f },
+                { 0.48f, 0.54f, 0.62f, 1.0f },
                 { 0.52f, 0.42f, 0.28f, 1.0f },
                 { 0.40f, 0.45f, 0.52f, 1.0f },
                 { 0.26f, 0.24f, 0.28f, 1.0f },
             };
-            for ( int i = 0; i < 4; ++i ) {
+            for ( int i = 0; i < 5; ++i ) {
                 ImGui::PushID( i );
                 ImGui::ColorButton( "##sw", swatches[i], ImGuiColorEditFlags_NoTooltip, { 16, 16 } );
                 ImGui::SameLine();
@@ -120,7 +132,7 @@ void editor_draw_ui( EditorState & ed, int screenW, int screenH, int32_t hoverBx
         } else if ( ed.activeTool == Tool_Geyser ) {
             ImGui::InputInt( "Gas Amount", &ed.geyserAmount, 250, 500 );
             if ( ed.geyserAmount < 100 ) ed.geyserAmount = 100;
-        } else if ( ed.activeTool == Tool_StartLocation ) {
+        } else if ( ed.activeTool == Tool_StartLocation || ed.activeTool == Tool_Marine ) {
             ImGui::TextUnformatted( "Player Slot" );
             for ( uint8_t p = 0; p < MAX_PLAYERS; ++p ) {
                 Color tc = team_color_primary( p );
@@ -177,6 +189,7 @@ void editor_draw_ui( EditorState & ed, int screenW, int screenH, int32_t hoverBx
         ImGui::Text( "Size: %dx%d build (%dx%d walk)", ed.map.width, ed.map.height, MAP_WALK_W, MAP_WALK_H );
         ImGui::Text( "Starts: %u / %d", (unsigned) ed.map.startCount, MAX_PLAYERS );
         ImGui::Text( "Resources: %u / %d", (unsigned) ed.map.resourceCount, MAX_RESOURCES );
+        ImGui::Text( "Units: %u / %d", (unsigned) ed.map.unitCount, MAX_MAP_UNITS );
         ImGui::Text( "Hash: 0x%08X", mapHash );
 
         std::string valErr;

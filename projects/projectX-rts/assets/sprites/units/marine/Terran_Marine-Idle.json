@@ -1,0 +1,45 @@
+{
+  "character": {
+    "id": "c5ee5c45-c877-490b-b53b-b784f90c1d98",
+    "name": "Idle",
+    "prompt": "bulky sci-fi space marine in heavy powered combat armor inspired by StarCraft Terran Marine, massive rounded steel-grey shoulder pauldrons with bright red team accent stripes, enclosed full-face domed helmet with dark tinted reflective visor, heavy armored torso and boots, holding a chunky dark metallic Gauss assault rifle at the ready, gritty 90s sci-fi RTS pixel art",
+    "size": {
+      "width": 32,
+      "height": 32
+    },
+    "directions": 8,
+    "view": "high top-down"
+  },
+  "spritesheet": {
+    "path": "Terran_Marine-Idle.png",
+    "cell_size": {
+      "width": 32,
+      "height": 32
+    },
+    "sheet_size": {
+      "width": 256,
+      "height": 32
+    },
+    "columns": 8,
+    "pivot": "cell-center",
+    "rows": [
+      {
+        "row": 0,
+        "type": "rotations",
+        "frame_count": 8,
+        "directions": [
+          "south",
+          "south-east",
+          "east",
+          "north-east",
+          "north",
+          "north-west",
+          "west",
+          "south-west"
+        ]
+      }
+    ]
+  },
+  "export_version": "1.0",
+  "export_date": "2026-11-29T23:01:19.747573+00:00"
+}

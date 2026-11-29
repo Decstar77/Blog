@@ -12,6 +12,7 @@ JSON-Serializable Map Asset (shared by RTSEditor, RTSGame, and RTSGameTests)
 ===============================================================================
 */
 constexpr int32_t MAP_FORMAT_VERSION = 1;
+constexpr int32_t MAX_MAP_UNITS = 128;
 
 struct MapResourceDef {
     ResourceKind kind;
@@ -24,6 +25,13 @@ struct MapStartDef {
     uint8_t player;
     int32_t buildX;
     int32_t buildY;
+};
+
+struct MapUnitDef {
+    EntityKind kind;
+    uint8_t    player;
+    int32_t    buildX;
+    int32_t    buildY;
 };
 
 struct MapAsset {
@@ -42,10 +50,14 @@ struct MapAsset {
 
     MapResourceDef resources[MAX_RESOURCES];
     uint16_t       resourceCount;
+
+    MapUnitDef     units[MAX_MAP_UNITS];
+    uint16_t       unitCount;
 };
 
 void        map_asset_init_empty( MapAsset & asset, const char * name = "Untitled Map", TileTerrain fill = Terrain_Grass );
 void        map_asset_make_default_skirmish_2p( MapAsset & asset, uint32_t variantSeed = 101u );
+void        map_asset_make_test_map( MapAsset & asset, uint32_t variantSeed = 202u );
 void        map_asset_apply_to_sim_map( const MapAsset & asset, SimMap & outMap );
 uint32_t    map_asset_compute_hash( const MapAsset & asset );
 bool        map_asset_validate( const MapAsset & asset, std::string * outError = nullptr );

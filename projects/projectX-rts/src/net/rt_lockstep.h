@@ -77,6 +77,7 @@ void    lockstep_init( LockstepSession & ls );
 void    lockstep_shutdown( LockstepSession & ls );
 
 bool    lockstep_start_solo( LockstepSession & ls, SimState & sim, uint32_t seed );
+bool    lockstep_start_solo_map( LockstepSession & ls, SimState & sim, const MapAsset & asset, uint32_t seed );
 bool    lockstep_host_enet( LockstepSession & ls, uint16_t port, uint8_t maxPlayers );
 bool    lockstep_join_enet( LockstepSession & ls, const char * address, uint16_t port );
 bool    lockstep_host_start_match( LockstepSession & ls, SimState & sim, uint32_t seed );

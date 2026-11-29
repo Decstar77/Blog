@@ -37,6 +37,11 @@ static void draw_tool_preview( const EditorState & ed, const SpriteBank & sprite
         const Texture2D & ccTex = sprites.entitySprites[ed.activeStartPlayer % MAX_PLAYERS][Entity_CommandCenter];
         DrawTexture( ccTex, bx * BUILD_TILE_PX, by * BUILD_TILE_PX, { 255, 255, 255, 160 } );
         DrawRectangleLines( bx * BUILD_TILE_PX, by * BUILD_TILE_PX, 4 * BUILD_TILE_PX, 3 * BUILD_TILE_PX, team_color_primary( ed.activeStartPlayer ) );
+    } else if ( ed.activeTool == Tool_Marine ) {
+        float cx = (float) ( bx * BUILD_TILE_PX + BUILD_TILE_PX / 2 );
+        float cy = (float) ( by * BUILD_TILE_PX + BUILD_TILE_PX / 2 );
+        render_draw_unit_sprite( sprites, Entity_Marine, ed.activeStartPlayer, 2, cx, cy, { 255, 255, 255, 190 } );
+        DrawRectangleLines( bx * BUILD_TILE_PX, by * BUILD_TILE_PX, BUILD_TILE_PX, BUILD_TILE_PX, team_color_primary( ed.activeStartPlayer ) );
     } else if ( ed.activeTool == Tool_Eraser ) {
         DrawRectangle( bx * BUILD_TILE_PX, by * BUILD_TILE_PX, BUILD_TILE_PX, BUILD_TILE_PX, { 240, 64, 64, 90 } );
         DrawRectangleLines( bx * BUILD_TILE_PX, by * BUILD_TILE_PX, BUILD_TILE_PX, BUILD_TILE_PX, { 255, 80, 80, 240 } );
@@ -192,6 +197,15 @@ int main() {
                     DrawRectangle( sx + 4, sy + 4, 62, 16, { 10, 12, 16, 200 } );
                     DrawText( tag, sx + 8, sy + 7, 10, team_color_primary( s.player ) );
                 }
+            }
+
+            // Pre-placed units (e.g. Terran Marines)
+            for ( uint16_t i = 0; i < ed.map.unitCount; ++i ) {
+                const MapUnitDef & u = ed.map.units[i];
+                float cx = (float) ( u.buildX * BUILD_TILE_PX + BUILD_TILE_PX / 2 );
+                float cy = (float) ( u.buildY * BUILD_TILE_PX + BUILD_TILE_PX / 2 );
+                DrawEllipse( (int) cx, (int) cy + 4, 8.0f, 4.5f, { 14, 16, 18, 130 } );
+                render_draw_unit_sprite( sprites, u.kind, u.player, 2, cx, cy, WHITE );
             }
 
             // Build grid & walkability clearance heatmap

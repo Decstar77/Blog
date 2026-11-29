@@ -408,6 +408,14 @@ void sim_init_from_map( SimState & sim, const MapAsset & asset, uint32_t seed, u
         }
     }
 
+    for ( uint16_t i = 0; i < asset.unitCount && i < MAX_MAP_UNITS; ++i ) {
+        const MapUnitDef & u = asset.units[i];
+        if ( entity_kind_is_unit( u.kind ) && u.player < MAX_PLAYERS ) {
+            FixVec2 wp = map_build_to_world_center( u.buildX, u.buildY, 1, 1 );
+            sim_spawn_unit( sim, u.kind, u.player, wp );
+        }
+    }
+
     sim_recalc_supply( sim );
     sim.lastStateHash = sim_compute_hash( sim );
 }

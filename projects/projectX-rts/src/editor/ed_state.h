@@ -19,6 +19,7 @@ enum EditorTool : uint8_t {
     Tool_Mineral,
     Tool_Geyser,
     Tool_StartLocation,
+    Tool_Marine,
     Tool_Eraser,
 };
 
@@ -72,6 +73,7 @@ void    editor_redo( EditorState & ed );
 
 void    editor_new_map( EditorState & ed, TileTerrain fill = Terrain_Grass );
 void    editor_load_default_skirmish( EditorState & ed );
+void    editor_load_test_map( EditorState & ed );
 bool    editor_save_map( EditorState & ed, const char * filePath );
 bool    editor_load_map( EditorState & ed, const char * filePath );
 

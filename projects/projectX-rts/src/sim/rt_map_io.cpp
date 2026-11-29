@@ -25,6 +25,7 @@ static void copy_str( char * dst, size_t dstSize, const char * src ) {
 
 static char terrain_to_char( TileTerrain t ) {
     switch ( t ) {
+        case Terrain_Stone: return 'S';
         case Terrain_Dirt:  return 'D';
         case Terrain_Metal: return 'M';
         case Terrain_Cliff: return 'C';
@@ -35,12 +36,28 @@ static char terrain_to_char( TileTerrain t ) {
 
 static TileTerrain char_to_terrain( char c ) {
     switch ( c ) {
+        case 'S': case 's': return Terrain_Stone;
         case 'D': case 'd': return Terrain_Dirt;
         case 'M': case 'm': return Terrain_Metal;
         case 'C': case 'c': return Terrain_Cliff;
         case 'G': case 'g':
         default:            return Terrain_Grass;
     }
+}
+
+static const char * unit_kind_to_str( EntityKind kind ) {
+    switch ( kind ) {
+        case Entity_Worker: return "worker";
+        case Entity_Marine: return "marine";
+        case Entity_Tank:   return "tank";
+        default:            return "marine";
+    }
+}
+
+static EntityKind str_to_unit_kind( const std::string & s ) {
+    if ( s == "worker" ) return Entity_Worker;
+    if ( s == "tank" )   return Entity_Tank;
+    return Entity_Marine;
 }
 
 static uint32_t fnv1a_bytes( uint32_t hash, const void * data, size_t len ) {
@@ -141,6 +158,66 @@ void map_asset_make_default_skirmish_2p( MapAsset & asset, uint32_t variantSeed 
 
 /*
 ==========================
+Asset Showcase Test Map: Grass <-> Stone Wang autotiling + P1/P2 Terran Marines
+==========================
+*/
+void map_asset_make_test_map( MapAsset & asset, uint32_t variantSeed ) {
+    map_asset_make_default_skirmish_2p( asset, variantSeed );
+    copy_str( asset.name, sizeof( asset.name ), "Grass-Stone Test Map" );
+    copy_str( asset.tileset, sizeof( asset.tileset ), "grass_stone" );
+
+    auto paintRectSym = [&]( int32_t x0, int32_t y0, int32_t x1, int32_t y1, TileTerrain t ) {
+        for ( int32_t y = y0; y <= y1; ++y ) {
+            for ( int32_t x = x0; x <= x1; ++x ) {
+                if ( map_in_build_bounds( x, y ) ) {
+                    asset.terrain[map_build_idx( x, y )] = t;
+                }
+                int32_t sx = MAP_BUILD_W - 1 - x;
+                int32_t sy = MAP_BUILD_H - 1 - y;
+                if ( map_in_build_bounds( sx, sy ) ) {
+                    asset.terrain[map_build_idx( sx, sy )] = t;
+                }
+            }
+        }
+    };
+
+    // Showcase organic Grass <-> Stone paths, courtyards, and grass islands
+    paintRectSym( 7, 7, 15, 14, Terrain_Stone );   // Clean stone base courtyard (no harsh metal overlap)
+    paintRectSym( 16, 15, 20, 26, Terrain_Stone ); // Winding stone causeway through main choke
+    paintRectSym( 20, 22, 24, 26, Terrain_Stone ); // Connector into center plaza
+    paintRectSym( 27, 27, 29, 29, Terrain_Grass ); // Grassy courtyard islands inside stone plaza
+    paintRectSym( 8, 16, 11, 18, Terrain_Grass );  // Grass pocket right inside base to show curved corners
+
+    auto pushUnit = [&]( EntityKind kind, uint8_t player, int32_t bx, int32_t by ) {
+        if ( asset.unitCount < MAX_MAP_UNITS ) {
+            asset.units[asset.unitCount++] = { kind, player, bx, by };
+        }
+    };
+
+    // P1 (Red) Terran Marine squad deployed right outside starting Command Center
+    pushUnit( Entity_Marine, 0, 14, 12 );
+    pushUnit( Entity_Marine, 0, 15, 12 );
+    pushUnit( Entity_Marine, 0, 16, 12 );
+    pushUnit( Entity_Marine, 0, 14, 13 );
+    pushUnit( Entity_Marine, 0, 15, 13 );
+    pushUnit( Entity_Marine, 0, 16, 13 );
+
+    // Forward scout Marines on the stone causeway
+    pushUnit( Entity_Marine, 0, 18, 20 );
+    pushUnit( Entity_Marine, 0, 19, 20 );
+
+    // P2 (Blue) Terran Marine squad deployed symmetrically + defending center stone plaza
+    pushUnit( Entity_Marine, 1, MAP_BUILD_W - 1 - 14, MAP_BUILD_H - 1 - 12 );
+    pushUnit( Entity_Marine, 1, MAP_BUILD_W - 1 - 15, MAP_BUILD_H - 1 - 12 );
+    pushUnit( Entity_Marine, 1, MAP_BUILD_W - 1 - 16, MAP_BUILD_H - 1 - 12 );
+    pushUnit( Entity_Marine, 1, MAP_BUILD_W - 1 - 14, MAP_BUILD_H - 1 - 13 );
+    pushUnit( Entity_Marine, 1, 34, 34 );
+    pushUnit( Entity_Marine, 1, 35, 34 );
+    pushUnit( Entity_Marine, 1, 34, 35 );
+}
+
+/*
+==========================
 ==========================
 */
 void map_asset_apply_to_sim_map( const MapAsset & asset, SimMap & outMap ) {
@@ -178,6 +255,13 @@ uint32_t map_asset_compute_hash( const MapAsset & asset ) {
         h = fnv1a_bytes( h, &asset.resources[i].buildX, sizeof( int32_t ) );
         h = fnv1a_bytes( h, &asset.resources[i].buildY, sizeof( int32_t ) );
         h = fnv1a_bytes( h, &asset.resources[i].amount, sizeof( int32_t ) );
+    }
+    h = fnv1a_bytes( h, &asset.unitCount, sizeof( asset.unitCount ) );
+    for ( uint16_t i = 0; i < asset.unitCount && i < MAX_MAP_UNITS; ++i ) {
+        h = fnv1a_bytes( h, &asset.units[i].kind, sizeof( uint8_t ) );
+        h = fnv1a_bytes( h, &asset.units[i].player, sizeof( uint8_t ) );
+        h = fnv1a_bytes( h, &asset.units[i].buildX, sizeof( int32_t ) );
+        h = fnv1a_bytes( h, &asset.units[i].buildY, sizeof( int32_t ) );
     }
     return h;
 }
@@ -256,6 +340,18 @@ bool map_asset_save_json( const MapAsset & asset, const char * filePath, std::st
             } );
         }
         j["resources"] = std::move( resArr );
+
+        json unitsArr = json::array();
+        for ( uint16_t i = 0; i < asset.unitCount && i < MAX_MAP_UNITS; ++i ) {
+            const MapUnitDef & u = asset.units[i];
+            unitsArr.push_back( {
+                { "kind", unit_kind_to_str( u.kind ) },
+                { "player", u.player },
+                { "bx", u.buildX },
+                { "by", u.buildY }
+            } );
+        }
+        j["units"] = std::move( unitsArr );
 
         std::ofstream ofs( filePath, std::ios::out | std::ios::trunc );
         if ( !ofs.is_open() ) {
@@ -351,6 +447,20 @@ bool map_asset_load_json( const char * filePath, MapAsset & outAsset, std::strin
                 def.buildY = r.value( "by", 0 );
                 def.amount = r.value( "amount", def.kind == Resource_Geyser ? 2500 : 1500 );
                 loaded.resources[loaded.resourceCount++] = def;
+            }
+        }
+
+        if ( j.contains( "units" ) && j["units"].is_array() ) {
+            for ( const auto & u : j["units"] ) {
+                if ( loaded.unitCount >= MAX_MAP_UNITS ) {
+                    break;
+                }
+                MapUnitDef def = {};
+                def.kind = str_to_unit_kind( u.value( "kind", "marine" ) );
+                def.player = (uint8_t) u.value( "player", 0 );
+                def.buildX = u.value( "bx", 0 );
+                def.buildY = u.value( "by", 0 );
+                loaded.units[loaded.unitCount++] = def;
             }
         }
 
