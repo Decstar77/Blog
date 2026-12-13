@@ -1,0 +1,402 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Top Down Shooter Part 2: Walls, Fog of War and 5v5 — Decstar's Blog</title>
+    <meta name="description" content="Extending the PPO top-down shooter with cover, raycasting, fog of war, a GRU layer, reloading, and 5v5 team games with collision and friendly fire.">
+    <link rel="icon" type="image/jpeg" href="../images/favicon.jpg">
+    <link rel="stylesheet" href="styles.css">
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0/css/all.min.css">
+    <style>
+        .article-body ul, .article-body ol { padding-left: 1.4rem; margin: 0 0 1.25rem; }
+        .article-body li { margin-bottom: 0.35rem; }
+        .table-scroll { overflow-x: auto; margin: 1.2rem 0 1.6rem; }
+        .article-body table { width: 100%; border-collapse: collapse; font-size: 0.88rem; }
+        .article-body th, .article-body td { text-align: left; padding: 6px 9px; border-bottom: 1px solid var(--border); vertical-align: top; white-space: nowrap; }
+        .article-body th { color: var(--text-muted); font-weight: 600; }
+        .article-body td.num, .article-body th.num { text-align: right; font-variant-numeric: tabular-nums; }
+        .article-body tr.best td { font-weight: 600; }
+        .article-body .prev { color: var(--text-muted); font-size: 0.85em; font-weight: 400; }
+
+        .run { margin: 1.6rem 0 2rem; }
+        .run video {
+            width: 100%;
+            max-width: 640px;
+            display: block;
+            margin: 0 auto;
+            border-radius: 8px;
+            border: 1px solid var(--border);
+            background: #1a1a1a;
+        }
+        .run figcaption {
+            font-size: 0.85rem;
+            color: var(--text-muted);
+            text-align: center;
+            margin-top: 8px;
+        }
+        .run-tag {
+            display: inline-block;
+            font-family: var(--font-mono);
+            font-size: 0.8rem;
+            color: var(--accent);
+            margin-right: 6px;
+        }
+    </style>
+</head>
+<body>
+
+<main class="wrapper article-page">
+
+    <nav class="inner-nav">
+        <a href="index.html" class="inner-nav-brand">Decstar's Blog</a>
+        <ul class="inner-nav-links">
+            <li><a href="articles.html">Articles</a></li>
+            <li><a href="projects.html" class="active">Projects</a></li>
+            <li><a href="pcbs.html">PCBs</a></li>
+            <li><a href="index.html#about">About</a></li>
+        </ul>
+    </nav>
+
+    <a class="back-link" href="projects.html"><i class="fas fa-arrow-left"></i> All Projects</a>
+
+    <article>
+        <header class="article-header">
+            <span class="article-category">Reinforcement Learning</span>
+            <h1 style="text-align: center;">Top Down Shooter Part 2: Walls, Fog of War and 5v5</h1>
+            <div class="article-meta">
+                <span><i class="fas fa-tag"></i> C++ · Python · PyTorch · PPO · GRU</span>
+                <span><i class="fas fa-hashtag"></i> Project 24</span>
+            </div>
+        </header>
+
+        <div class="article-body">
+            <p class="lead">
+                This picks up right where <a href="project-top-down-shooter-ppo.html">Project 23</a> left off.
+                There, a PPO agent reached a 90% win rate in an empty 1v1 arena. That was fun, but an empty box
+                only gets you aiming and dodging. Here I added walls, fog of war, reloading, and 5v5 team games,
+                and learned a lot more about how PPO behaves when your simulation is fast.
+            </p>
+
+            <figure class="run">
+                <video src="videos/cslite-walls-005.mp4" autoplay muted loop playsinline preload="auto"></video>
+                <figcaption>The final 5v5 policy in self-play. Blue (Team 1) vs red (Team 2) with walls, fog of war, reloading, player collision and friendly fire.</figcaption>
+            </figure>
+
+            <h2>Walls and a new map</h2>
+            <p>
+                First step was giving the bots somewhere to hide. I replaced the empty rectangle with a tiled map:
+                a central block and four L-shaped corner pillars for cover. To let the policy perceive the layout,
+                each agent raycasts into the map and feeds those distances into its observations.
+            </p>
+            <p>
+                Even without fog of war, the map changes how fights play out. Players have to work around the
+                pillars instead of circling in open space, and bullets stop on walls.
+            </p>
+
+            <figure class="run">
+                <video src="videos/cslite-walls-001.mp4" autoplay muted loop playsinline preload="metadata"></video>
+                <figcaption><span class="run-tag">001</span>New tiled map with cover and wall raycasts, 1v1.</figcaption>
+            </figure>
+
+            <h2>Fog of war and a GRU</h2>
+            <p>
+                Walls don't create much stealth if both players still know each other's coordinates through solid
+                brick. Next I added fog of war (FOW) so each agent only sees what sits inside its line of sight.
+                You can see the visibility shadow cones cast from the pillars in the clip below.
+            </p>
+            <p>
+                What I hoped to see was sneaky behavior: peeking corners and flanking behind cover. What I got was
+                both bots holding fire and mag-dumping the entire round, spraying bullets down every lane and
+                constantly giving away where they were.
+            </p>
+            <p>
+                Because an opponent can disappear behind a pillar for seconds at a time, stacking the last few
+                frames wasn't enough memory anymore. I added a GRU layer to the network so the policy could carry
+                a hidden state across ticks and remember where an enemy was last spotted.
+            </p>
+            <p>
+                Getting the GRU to train quickly took some profiling. My first implementation reset the hidden state
+                whenever the <code>done</code> tensor fired, which turned into tens of thousands of tiny CUDA kernel
+                dispatches per update. Masking the hidden state off with <code>done</code> instead got rid of that
+                overhead, and both speed and convergence jumped right away.
+            </p>
+
+            <figure class="run">
+                <video src="videos/cslite-walls-002.mp4" autoplay muted loop playsinline preload="metadata"></video>
+                <figcaption><span class="run-tag">002</span>Fog of war and a GRU layer. Both bots still mag-dump nonstop.</figcaption>
+            </figure>
+
+            <h2>Reloading and stale PPO batches</h2>
+            <p>
+                The obvious fix for endless bullet spam was limited magazines and reloading. You can see the yellow
+                ammo pips under each player in clip 003. Once running dry carries a penalty, the bots develop proper
+                trigger discipline and hold their fire until they have an angle.
+            </p>
+
+            <figure class="run">
+                <video src="videos/cslite-walls-003.mp4" autoplay muted loop playsinline preload="metadata"></video>
+                <figcaption><span class="run-tag">003</span>Limited magazines and reloading under fog of war. Much tighter trigger discipline.</figcaption>
+            </figure>
+
+            <p>
+                Around this time I also caught a bad habit in how I was configuring PPO. I had been running training
+                with commands like this:
+            </p>
+
+            <pre><code>.\run.bat --train-resume --iterations 10000 --steps 256 --num-envs 512 --minibatch-size 8192</code></pre>
+
+            <p>
+                It looked great in Task Manager. The GPU sat pinned at full utilization, so it felt like everything
+                was humming along.
+            </p>
+            <p>
+                Most of that work was wasted. Pushing <code>--num-envs</code> up fills a huge rollout buffer and
+                causes far more gradient updates against the same batch of collected episodes. After the first few
+                steps, the policy has moved on, so the rest of the pass is training on stale experience. Especially
+                early in training, you want updates on fresh episodes. That's the whole reason PPO bothers with
+                probability ratios and clipping in the first place: it's trying to stay on-policy.
+            </p>
+            <p>
+                <code>--steps 256</code> was hurting me too, though I didn't figure out why until I moved to 5v5.
+            </p>
+
+            <h2>5v5 deathmatch and the GAE rollout trap</h2>
+            <p>
+                With 1v1 working under fog of war, I expanded the sim to 5v5 team deathmatch.
+            </p>
+            <p>
+                The first 5v5 policies picked up an ugly habit. Teammates didn't collide with each other and couldn't
+                hurt each other, so all five agents on a team would pile onto the same corner tile, form a death
+                ball, and spray across the map while barely dodging. Rounds dragged on and often ended in draws.
+            </p>
+            <p>
+                Debugging why 5v5 converged so slowly is what finally exposed <code>--steps 256</code>. My mental
+                model had been that more steps per rollout meant better long-term planning, because the update could
+                see further back in time.
+            </p>
+            <p>
+                Look at the GAE math and that falls apart. With <code>gamma = 0.995</code> and
+                <code>gaeLambda = 0.95</code>, each step multiplies the trace by <code>0.94525</code>. Over 256
+                steps, <code>(0.94525)^256</code> is about <code>5.5 &times; 10<sup>-7</sup></code>, which is
+                practically zero. Almost no reward signal from 256 ticks ahead reaches step 0 anyway. Meanwhile PPO
+                clips every policy update to <code>clipEps = 0.2</code>, so a 256-step rollout burns a lot of
+                steps under the same policy just to take one clipped update.
+            </p>
+            <p>
+                That's where value bootstrapping clicked for me. The whole point of bootstrapping with
+                <code>V(s')</code> is letting the critic propagate long-horizon credit across rollouts. You could
+                even set <code>--steps 1</code> and the critic would learn the right values eventually, it would
+                just take forever. Dropping <code>--steps</code> from 256 down to 64 made convergence much faster
+                and sped up my whole iteration loop.
+            </p>
+
+            <div class="table-scroll">
+                <table>
+                    <thead>
+                        <tr>
+                            <th>Suite (30 games)</th>
+                            <th class="num">Outcome (T0/T1/D)</th>
+                            <th class="num">Corner %</th>
+                            <th class="num">Team spread (early &rarr; late)</th>
+                            <th class="num">Shot w/ LOS</th>
+                            <th class="num">Accuracy</th>
+                            <th class="num">Dodge %</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        <tr>
+                            <td>Self-play (default)</td>
+                            <td class="num">15 / 12 / 3 <span class="prev">(was 0/29/1)</span></td>
+                            <td class="num">48.1% <span class="prev">(72.0%)</span></td>
+                            <td class="num">1.25 <span class="prev">(0.77 &rarr; 1.42, was 0.31)</span></td>
+                            <td class="num">74.1%</td>
+                            <td class="num">13.9%</td>
+                            <td class="num">75.3%</td>
+                        </tr>
+                        <tr>
+                            <td>Self-play (random)</td>
+                            <td class="num">10 / 8 / 12 <span class="prev">(was 17/9/4)</span></td>
+                            <td class="num">41.5% <span class="prev">(39.0%)</span></td>
+                            <td class="num">2.90 <span class="prev">(1.33 &rarr; 3.47, was 0.83)</span></td>
+                            <td class="num">70.9%</td>
+                            <td class="num">13.9%</td>
+                            <td class="num">78.4%</td>
+                        </tr>
+                        <tr>
+                            <td>Vs Bot (DET)</td>
+                            <td class="num">30 / 0 / 0 <span class="prev">(7.8s vs 11.0s)</span></td>
+                            <td class="num">5.2% <span class="prev">(37.8%)</span></td>
+                            <td class="num">3.20 <span class="prev">(1.46 &rarr; 4.27, was 1.49)</span></td>
+                            <td class="num">51.8%</td>
+                            <td class="num">18.1%</td>
+                            <td class="num">81.8%</td>
+                        </tr>
+                        <tr>
+                            <td>Vs Bot (STOCH)</td>
+                            <td class="num">7 / 20 / 3</td>
+                            <td class="num">19.0%</td>
+                            <td class="num">2.65 <span class="prev">(1.15 &rarr; 3.23)</span></td>
+                            <td class="num">56.6%</td>
+                            <td class="num">12.4%</td>
+                            <td class="num">73.8%</td>
+                        </tr>
+                    </tbody>
+                </table>
+            </div>
+
+            <figure class="run">
+                <video src="videos/cslite-walls-004.mp4" autoplay muted loop playsinline preload="metadata"></video>
+                <figcaption><span class="run-tag">004</span>5v5 deathmatch before collision and friendly fire. Teammates still stack in the corners and stall into draws.</figcaption>
+            </figure>
+
+            <h2>Collision and friendly fire</h2>
+            <p>
+                Shorter rollouts got training moving, but the corner death ball stuck around. When five players can
+                occupy the same pixel and shoot straight through each other, clumping up in a corner is a good
+                strategy. So I added player collision and friendly fire.
+            </p>
+            <p>
+                That broke the death ball immediately. Stack up now and you block your own team's dodging and
+                shoot your teammates in the back. Right off spawn the agents fan out to open firing lanes, push
+                around the middle pillar, dodge incoming shots, and play proper brawls.
+            </p>
+
+            <div class="table-scroll">
+                <table>
+                    <thead>
+                        <tr>
+                            <th>Suite (30 games)</th>
+                            <th class="num">Outcome (T0/T1/D)</th>
+                            <th class="num">Corner %</th>
+                            <th class="num">Center %</th>
+                            <th class="num">Spread (early &rarr; late)</th>
+                            <th class="num">Shot w/ LOS</th>
+                            <th class="num">Accuracy</th>
+                            <th class="num">Manual reloads</th>
+                            <th class="num">FF hits / TKs</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        <tr class="best">
+                            <td>Self-play (default)</td>
+                            <td class="num">11 / 19 / 0</td>
+                            <td class="num">4.1% <span class="prev">(48.1%)</span></td>
+                            <td class="num">27.2% <span class="prev">(1.1%)</span></td>
+                            <td class="num">3.48 <span class="prev">(3.03 &rarr; 3.74)</span></td>
+                            <td class="num">93.9% <span class="prev">(74.1%)</span></td>
+                            <td class="num">27.0% <span class="prev">(13.9%)</span></td>
+                            <td class="num">134 <span class="prev">(5)</span></td>
+                            <td class="num">2.90 / 0.63</td>
+                        </tr>
+                        <tr class="best">
+                            <td>Self-play (random)</td>
+                            <td class="num">17 / 13 / 0</td>
+                            <td class="num">8.9% <span class="prev">(41.5%)</span></td>
+                            <td class="num">25.6% <span class="prev">(9.2%)</span></td>
+                            <td class="num">3.95 <span class="prev">(3.03 &rarr; 4.53)</span></td>
+                            <td class="num">93.5% <span class="prev">(70.9%)</span></td>
+                            <td class="num">28.0% <span class="prev">(13.9%)</span></td>
+                            <td class="num">139 <span class="prev">(2)</span></td>
+                            <td class="num">4.67 / 0.97</td>
+                        </tr>
+                        <tr>
+                            <td>Vs Bot (STOCH, 60Hz)</td>
+                            <td class="num">5 / 23 / 2</td>
+                            <td class="num">17.5%</td>
+                            <td class="num">8.8%</td>
+                            <td class="num">4.69 <span class="prev">(2.71 &rarr; 5.68)</span></td>
+                            <td class="num">86.7%</td>
+                            <td class="num">20.5%</td>
+                            <td class="num">82</td>
+                            <td class="num">0.83 / 0.13</td>
+                        </tr>
+                    </tbody>
+                </table>
+            </div>
+
+            <p>
+                Perimeter camping is gone. In default self-play, corner time fell from 48.1% to 4.1% while
+                center-map play climbed from 1.1% to 27.2%. Teams fan out as soon as the round starts, taking early
+                spread from 0.77 to 3.03 tiles to clear firing lanes.
+            </p>
+            <p>
+                Combat cleaned up along with the spacing. Across 60 self-play games there were zero draws. Shots
+                taken with line of sight hit 93.5% to 93.9%, accuracy doubled from 13.9% to 27-28%, lateral dodging
+                stayed at 78-82%, and manual reloads jumped from single digits to 134 and 139 (roughly 31-36% of
+                all reloads). Friendly fire still accounts for 11-18% of all hits, or 0.6 to 1.0 teamkills per game,
+                which is low enough to enforce spacing while leaving room to tighten up later.
+            </p>
+            <p>
+                The 5 / 23 / 2 record against the scripted bot (around 12-17% wins across evaluations) looks rough
+                next to Project 23's 90%, though it's a much harder test in 5v5. The scripted eval bot runs at 60Hz,
+                four times faster than the policy's 15Hz (<code>actionRepeat = 4</code>), and has zero fog of war,
+                giving it wallhack aim-lock. Five fearless 60Hz aimbots rushing together is a tough matchup for a
+                policy that only ever trained in self-play.
+            </p>
+
+            <figure class="run">
+                <video src="videos/cslite-walls-005.mp4" autoplay muted loop playsinline preload="metadata"></video>
+                <figcaption><span class="run-tag">005</span>5v5 with player collision and friendly fire. Teams spread out off spawn, contest the center and finish rounds cleanly.</figcaption>
+            </figure>
+
+            <h2>What changed, and why I'd try A2C next</h2>
+            <p>
+                Funny enough, across this whole stretch from empty-arena 1v1 to 5v5 with fog of war, the only change
+                to the model itself was adding the GRU layer. Everything else was training efficiency and fixing the
+                game's incentives so convergence got faster.
+            </p>
+            <p>
+                If I were starting this project again, I probably wouldn't use PPO at all. I'd reach for something
+                like A2C instead. PPO is built on the assumption that environment steps are slow, so it spends a lot
+                of compute trying to squeeze multiple updates out of old rollouts. In my multithreaded C++ engine,
+                stepping the simulation takes only a couple milliseconds plus a bit more for inference, while the
+                full PPO update takes much longer doing extra work to reuse stale episodes. When rollouts are that
+                cheap, an A2C-style loop can stay on-policy on up-to-date data every step and would likely converge
+                faster.
+            </p>
+            <p>
+                Next up, I'll build on this 5v5 setup to add bombsites and agent coordination.
+            </p>
+
+            <section class="related-section">
+                <h2>Related</h2>
+                <ul class="related-list">
+                    <li>
+                        <span class="related-kind">Project</span>
+                        <a href="project-top-down-shooter-ppo.html">Top Down Shooter: Training a PPO Bot</a>
+                        <span class="related-note">: Part 1, getting a PPO bot to 90% wins in an empty 1v1 arena.</span>
+                    </li>
+                    <li>
+                        <span class="related-kind">Project</span>
+                        <a href="project-ai-arcade.html">AI Arcade</a>
+                        <span class="related-note">: tabular RL on Frozen Lake, where I started.</span>
+                    </li>
+                </ul>
+            </section>
+
+            <div class="article-tags">
+                <span class="tag">PPO</span>
+                <span class="tag">GRU</span>
+                <span class="tag">Self-Play</span>
+                <span class="tag">Multi-Agent</span>
+                <span class="tag">Reinforcement Learning</span>
+                <span class="tag">C++</span>
+                <span class="tag">PyTorch</span>
+            </div>
+        </div>
+    </article>
+
+</main>
+
+<footer class="site-footer">
+    <div class="site-footer-inner">
+        <span>&copy; 2026 Decstar</span>
+        <a href="projects.html">&larr; All Projects</a>
+    </div>
+</footer>
+
+<script src="script.js"></script>
+</body>
+</html>
