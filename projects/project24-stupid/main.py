@@ -7,8 +7,6 @@ class Action(Enum):
     NoOp = 0
     Fire = 1
 
-
-
 class Model(nn.Module):
     def __init__(self):
         super(Model, self).__init__()
